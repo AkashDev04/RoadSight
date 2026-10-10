@@ -1,151 +1,136 @@
-# RoadSight — Modules 01–02
+# RoadSight — Module 03: YOLO Detection Pipeline
 
-RoadSight is a modular AI-assisted road-hazard reporting and repair-lifecycle platform. This project tree combines **Module 01 (foundation)** with **Module 02 (identity and permissions)**.
+Module 03 upgrades the existing `D:\RoadSight` project in-place. It adds model-backed image inference, sampled-video inference, protected API upload routes, visible results in the React dashboard, and a held-out evaluation command. It does **not** create official incidents or save uploaded evidence; location provenance and persisted sightings arrive in Module 04.
 
-## What's implemented now
+## Before copying
 
-- React + TypeScript + Vite dashboard.
-- Node.js + Express + TypeScript API gateway.
-- Python + FastAPI ML-service scaffold (the YOLO detector is not loaded yet).
-- PostgreSQL + PostGIS and Redis using Docker Compose.
-- Citizen registration and login; privileged roles cannot be selected at public signup.
-- bcrypt password hashing, 15-minute access JWTs, and 30-day opaque refresh tokens stored as SHA-256 hashes.
-- Refresh-token rotation and server-side revocation on logout.
-- Platform-admin bootstrap command, admin-only organization/user provisioning, role guards, organization scope guard, and audit events for key identity operations.
-- Additive, checksummed SQL migrations. Existing Module 01 database volumes and records are preserved.
+1. Stop the current stack with `Ctrl+C` or `docker compose down` from the existing project. `docker compose down` preserves the database volume; do not use `down -v`.
+2. Extract this ZIP to a temporary folder.
+3. Copy the contents of `roadsight-module-03-overlay` into your existing `D:\RoadSight` root and allow the listed paths to be overwritten.
+4. Read `PATCH_MANIFEST.md`. Keep your real `.env` file; do not replace it with `.env.example`.
+5. Copy the **YOLO object-detection checkpoint** from your pothole project into `D:\RoadSight\services\ml-service\models\best.pt`. Replace the source path below with the actual path to your working `best.pt`:
 
-## Update an existing `D:\RoadSight` project
+   ```powershell
+   Copy-Item "C:\FULL\PATH\TO\YOUR\Pothole-Computer-Vision-Project-main\best.pt" "D:\RoadSight\services\ml-service\models\best.pt"
+   ```
 
-Module 02 is an **overlay ZIP**, not a second project. Extract its contents directly into the existing project root and allow files included in the patch to overwrite matching files. Do not delete the project, your `.env`, or the Docker database volume. Review `PATCH_MANIFEST.md` first.
+   The ZIP intentionally does not contain the model weights. Use the Ultralytics YOLO `.pt` detector, not the old TensorFlow/Keras `.h5` image-classification model. The checkpoint is loaded locally; the service will not download a model automatically.
 
-### 1. Add a JWT secret to your existing `.env`
+## Run the Docker Compose version (CPU inference)
 
-Open PowerShell at your project root. This adds a secret only if it is missing and preserves existing settings:
+The default Compose ML container installs CPU-only PyTorch to work predictably on Windows/Docker Desktop. First-time builds download substantial ML dependencies and may take several minutes.
 
 ```powershell
 cd D:\RoadSight
-if (-not (Test-Path .env)) { throw "Existing .env was not found. Create it from .env.example first, then set your database values." }
-$secretLine = Select-String -Path .env -Pattern '^JWT_ACCESS_SECRET=' | Select-Object -First 1
-if (-not $secretLine -or $secretLine.Line -match 'replace_with_a_random_secret') {
-  $bytes = New-Object byte[] 48
-  $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
-  $rng.GetBytes($bytes)
-  $rng.Dispose()
-  $secret = [Convert]::ToBase64String($bytes)
-  if ($secretLine) {
-    $envText = [System.IO.File]::ReadAllText((Join-Path (Get-Location) '.env'))
-    $envText = $envText -replace '(?m)^JWT_ACCESS_SECRET=.*$', "JWT_ACCESS_SECRET=$secret"
-    [System.IO.File]::WriteAllText((Join-Path (Get-Location) '.env'), $envText, ([System.Text.UTF8Encoding]::new($false)))
-  } else {
-    Add-Content .env "JWT_ACCESS_SECRET=$secret"
-  }
-  $secret = $null; $bytes = $null
-}
-if (-not (Select-String -Path .env -Pattern '^REFRESH_COOKIE_SECURE=' -Quiet)) {
-  Add-Content .env 'REFRESH_COOKIE_SECURE=false'
-}
-```
-
-`REFRESH_COOKIE_SECURE=false` is only for local HTTP development. Use `true` behind HTTPS in a deployment. Never reuse the sample database password or a development JWT secret in production.
-
-### 2. Rebuild and start the project
-
-```powershell
 docker compose config --quiet
-docker compose up --build
+docker compose up --build -d
+docker compose ps
 ```
 
-The API applies `services/api/migrations/002_identity.sql` at startup. It does not reset the database. Keep this terminal open.
+Open the dashboard at `http://localhost:5173`, create/sign in to a citizen account, then use **Detect road hazards**. You can choose an image or a video, adjust the confidence threshold, and see class labels, confidence, bounding-box coordinates and sampled-frame results. The protected API checks the existing bearer token. Module 03 does not create a report or persist the media.
 
-Open `http://localhost:5173`. The identity panel supports citizen signup/sign-in. Existing service checks remain on the dashboard.
-
-### 3. Create the first platform administrator (one time)
-
-Open a **second PowerShell** in `D:\RoadSight` after the API is healthy. Read the credentials without placing the password directly in command history:
+Useful checks:
 
 ```powershell
-$env:ADMIN_EMAIL = Read-Host 'Platform admin email'
-$env:ADMIN_DISPLAY_NAME = Read-Host 'Platform admin display name'
-$securePassword = Read-Host 'Platform admin password (12+ chars, upper/lower/number)' -AsSecureString
-$env:ADMIN_PASSWORD = (New-Object System.Net.NetworkCredential('', $securePassword)).Password
-docker compose exec -e "ADMIN_EMAIL=$env:ADMIN_EMAIL" -e "ADMIN_DISPLAY_NAME=$env:ADMIN_DISPLAY_NAME" -e "ADMIN_PASSWORD=$env:ADMIN_PASSWORD" api npm run admin:create
-Remove-Item Env:ADMIN_EMAIL, Env:ADMIN_DISPLAY_NAME, Env:ADMIN_PASSWORD
-$securePassword = $null
-```
-
-The command fails if that email already exists; it will not change an existing account. Do not create a platform administrator through public signup. In production, use a managed secret and a controlled bootstrap procedure.
-
-Sign in to the API as admin using the verification script or a REST client. Platform admins can create municipality/contractor organizations and provision authority/contractor accounts. Citizens use the dashboard's public signup.
-
-### 4. Run the module verification script
-
-```powershell
-.\scripts\verify-module-02.ps1
-# If API_PORT differs from 4000:
-.\scripts\verify-module-02.ps1 -BaseUrl 'http://localhost:4010/api/v1'
-```
-
-It checks login, protected `/me`, organization creation/provisioning, same-organization access, denial across organizations, citizen-role denial, refresh-token rotation, and logout revocation. The script asks for your admin email/password and creates uniquely named test records; it does not delete existing records.
-
-### 5. Useful checks and logs
-
-```powershell
-docker compose ps -a
+Invoke-RestMethod http://localhost:8000/health/live
+Invoke-RestMethod http://localhost:8000/health/ready
+Invoke-RestMethod http://localhost:8000/model/info
 Invoke-RestMethod http://localhost:4000/api/v1/health/live
-Invoke-RestMethod http://localhost:4000/api/v1/meta
+Invoke-RestMethod http://localhost:4000/api/v1/health/ready
+```
+
+A ready ML service should report `model_loaded: true`. If it reports `checkpoint_missing`, check that `services\ml-service\models\best.pt` exists on the host, then run `docker compose up --build -d ml-service api web`. If it reports `model_load_failed`, inspect `docker compose logs --tail=150 ml-service`; the checkpoint may have been trained with an incompatible Ultralytics/PyTorch version or may not be an object-detection model.
+
+## Optional native Windows GPU inference (RTX 2050 / CUDA)
+
+This advanced path uses a Python environment on Windows for CUDA inference while PostgreSQL, Redis, API and web remain in Docker. It is optional; first get the default CPU setup working. It assumes a working NVIDIA driver and a CUDA-capable PyTorch install. It does not claim that the CPU-only container uses the GPU.
+
+1. In `D:\RoadSight\.env`, set `ML_SERVICE_URL=http://host.docker.internal:8001`. Do not change your JWT or database secrets. Save the file.
+2. Start the stack and stop the duplicate CPU model container after the dependent API has started:
+
+   ```powershell
+   cd D:\RoadSight
+   docker compose up --build -d
+   docker compose stop ml-service
+   ```
+
+3. Open a second PowerShell window:
+
+   ```powershell
+   cd D:\RoadSight\services\ml-service
+   py -3.11 -m venv .venv-gpu
+   .\.venv-gpu\Scripts\Activate.ps1
+   python -m pip install --upgrade pip
+   python -m pip install torch==2.2.2+cu121 torchvision==0.17.2+cu121 --index-url https://download.pytorch.org/whl/cu121
+   python -m pip install -r requirements.txt
+   python -c "import torch; print('PyTorch:', torch.__version__); print('CUDA available:', torch.cuda.is_available()); print('GPU:', torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'not available')"
+   $env:MODEL_PATH = (Join-Path (Get-Location) "models\best.pt")
+   $env:MODEL_DEVICE = "0"
+   python -m uvicorn app.main:app --host 0.0.0.0 --port 8001
+   ```
+
+   Continue only if the CUDA check prints `True` and your NVIDIA GPU. Open `http://127.0.0.1:8001/health/ready` in a browser. Docker Desktop must be able to reach the host service through `host.docker.internal`; a restrictive Windows Firewall rule may need adjustment for private/local development. Do not expose port 8001 to the public internet. If this path is troublesome, restore `ML_SERVICE_URL=http://ml-service:8000`, set `MODEL_DEVICE=auto`, then run `docker compose up --build -d` for CPU mode.
+
+## Limits and API
+
+- Images: JPG/JPEG, PNG, WEBP, up to 20 MB and 20 million pixels by default.
+- Videos: MP4, MOV, AVI, MKV, WEBM, up to 100 MB and 120 seconds by default.
+- Video inference samples frames at roughly one-second intervals by default, capped at 120 sampled frames; it does not analyze every frame.
+- Confidence threshold defaults to `0.25` and can be passed as `?confidence=0.25`.
+- Model class labels come from the checkpoint. `severity_hint` is only populated when severity words are explicit in the class taxonomy; otherwise it is `unknown`. Bounding-box size alone is not treated as physical pothole severity.
+- Uploaded media is not saved to the application database or an evidence directory in this module. The video route temporarily writes a local scratch file and deletes it after processing.
+
+Endpoints:
+
+- `GET /health/live` — process liveness, even if a checkpoint is missing
+- `GET /health/ready` — ready only when the YOLO model loaded successfully
+- `GET /model/info` — checkpoint state, labels and effective settings
+- `POST /predict/image` and `POST /predict/video` — internal ML endpoints (multipart field `file`)
+- `POST /api/v1/detections/image` and `/api/v1/detections/video` — API gateway routes requiring a signed-in bearer token
+
+## Run the Module 03 service tests
+
+With Python 3.11 available, activate the module's environment and install the development requirements if you want to run its test suite directly on Windows:
+
+```powershell
+cd D:\RoadSight\services\ml-service
+py -3.11 -m venv .venv-test
+.\.venv-test\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -r requirements-dev.txt
+python -m unittest discover -s tests -v
+```
+
+The unit/API tests use a fake in-memory detector to check image/video request handling, response shape, confidence validation, and the missing-checkpoint readiness behavior. They do not evaluate the accuracy of your real checkpoint; use the held-out evaluation command below for that.
+
+## Held-out model evaluation
+
+Mount your YOLO dataset under `services\ml-service\datasets`. The dataset YAML must point to separate train/validation/test data and declare class names. Example `services\ml-service\datasets\roadsight.yaml`:
+
+```yaml
+path: /app/datasets/your_dataset
+train: images/train
+val: images/val
+test: images/test
+names:
+  0: pothole
+```
+
+Make sure the actual directories and label files match the YAML, then run:
+
+```powershell
+docker compose exec ml-service python -m app.evaluate --data /app/datasets/roadsight.yaml --split test
+```
+
+Use `--split test` only for a dataset that was held out from training and tuning. If there is no test split, run `--split val` for a validation result and describe it honestly as validation—not final held-out test performance. Evaluation JSON and plots are written under `services\ml-service\evaluation`.
+
+## Stop / logs
+
+```powershell
+docker compose logs --tail=150 ml-service
 docker compose logs --tail=100 api
 docker compose logs --tail=100 web
+docker compose down
 ```
 
-Stop services with `Ctrl+C`, then `docker compose down`. **Do not run `docker compose down -v`** unless you intentionally want to delete the local database volume.
-
-## API endpoints
-
-| Method | Endpoint | Access |
-|---|---|---|
-| POST | `/api/v1/auth/register` | Public; creates citizen only |
-| POST | `/api/v1/auth/login` | Public; rate limited |
-| POST | `/api/v1/auth/refresh` | HttpOnly refresh cookie; token rotation |
-| POST | `/api/v1/auth/logout` | Revokes the presented refresh session |
-| GET | `/api/v1/auth/me` | Valid access JWT |
-| POST | `/api/v1/admin/organizations` | Platform admin |
-| POST | `/api/v1/admin/users` | Platform admin; cannot create platform admins |
-| GET | `/api/v1/admin/users?page=1&limit=25` | Platform admin |
-| GET | `/api/v1/organizations/:organizationId/members` | Same-org authority or platform admin |
-| GET | `/api/v1/health/live` | Public health check |
-| GET | `/api/v1/health/ready` | Public dependency check |
-
-Protected APIs require `Authorization: Bearer <accessToken>`. Access tokens expire after 15 minutes. The refresh token is opaque, is delivered in an HttpOnly cookie, is never returned in JSON, and its hash alone is stored in PostgreSQL. Refresh tokens rotate at refresh time; logout revokes the presented session. Access tokens already issued remain valid until expiry, so sensitive handlers must also load the user's current active/role/org state, as the included middleware does.
-
-## GPS and uploaded-media location policy
-
-RoadSight must distinguish **where media was captured** from **where the uploader is now**.
-
-1. **Live capture:** request device/browser location only after explicit user action. Associate observations with timestamp, reported accuracy in metres and source. For moving video, timestamp GPS samples and associate each detection with the nearest valid sample; do not assume every frame has the same coordinates.
-2. **Uploaded image/video:** prefer validated embedded capture GPS and capture-time metadata when available. Metadata may be absent, stripped, inaccurate or spoofed; show its provenance and allow confirmation or a manual map pin.
-3. **No trustworthy position:** ask the user to place a manual pin or mark the location unverified. Never silently use the uploader's current GPS as the location of older media.
-4. **Privacy:** location is opt-in. Module 01's diagnostic shows the sample locally in the browser and does not send or persist coordinates.
-5. **Validation:** treat submitted coordinates and EXIF data as untrusted. Validate latitude/longitude ranges and accuracy, and require evidence/authority review before treating a report as official.
-
-Browser geolocation requires permission and a secure context (HTTPS in production; `localhost` is normally allowed in local development). Desktop computers may not have GPS hardware, so manual pin selection remains important in the later ingestion module.
-
-## Health endpoints
-
-- `GET /api/v1/health/live` — API process liveness.
-- `GET /api/v1/health/ready` — checks PostgreSQL/PostGIS, Redis and ML-service reachability.
-- `GET /api/v1/meta` — module and feature metadata.
-- `GET /health/live` — ML-service liveness.
-- `GET /health/ready` — ML-service readiness; it remains scaffold-only until Module 03 integrates the model.
-
-## Troubleshooting
-
-- `docker` is not recognized: start/install Docker Desktop, then reopen PowerShell.
-- WSL backend is not ready: open Docker Desktop and wait until its engine is running.
-- Services are not healthy on first start: wait 20–60 seconds for builds and health checks, then inspect `docker compose ps -a` and `docker compose logs --tail=100 api`.
-- Port occupied: change the host side of the mapping in `docker-compose.yml` (for example `5174:5173`). Update `CORS_ORIGIN` if you change the web host port.
-- GPS denied/unavailable: allow browser location permission, check Windows Location Services, or use a future manual map pin; a desktop may not have GPS hardware.
-- Migration startup fails: inspect the API logs. Do not edit a migration that has already been applied; add a new numbered migration instead.
-
-## Important boundaries
-
-This is a local engineering project, not a production deployment recipe. Before public launch add HTTPS, managed secrets, database least-privilege grants, backups, monitoring, a distributed rate-limit store, email verification/password recovery, account lockout policy, privacy/retention policy, and a security review. Module 03 will integrate the actual YOLO checkpoint; Module 04 will persist incident sightings with capture-location provenance.
+Do not use `docker compose down -v` unless you intentionally want to delete the local Postgres data volume.

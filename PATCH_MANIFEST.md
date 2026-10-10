@@ -1,35 +1,40 @@
-# Module 02 overlay manifest
+# Module 03 overlay manifest
 
-## Copy into the existing `D:\RoadSight` root
+Copy the **contents** of this folder into the existing `D:\RoadSight` project root. This is a patch/overlay, not a complete standalone project. Merge the named paths and do not remove other files.
 
-Extract this ZIP into your current project root and allow same-path files from the patch to overwrite. Do not extract into a new project subfolder.
+## New files
 
-### New files
+- `services/ml-service/app/inference.py` — local YOLO checkpoint loader, bounded model settings, serialized boxes and summaries.
+- `services/ml-service/app/evaluate.py` — Ultralytics validation CLI for a held-out dataset split.
+- `services/ml-service/tests/test_inference_api.py` and `requirements-dev.txt` — automated image/video API tests using a fake detector.
+- `services/ml-service/app/__init__.py` — package marker.
+- `services/ml-service/.dockerignore` — keeps local weights, datasets, virtual environments and test files out of the container build context.
+- `services/api/src/routes/detections.ts` — authenticated, rate-limited image/video upload proxy.
+- `apps/web/src/components/DetectionPanel.tsx` — signed-in dashboard upload form and results.
+- `services/ml-service/models/README.md` — checkpoint placement instructions.
+- `services/ml-service/datasets/README.md` — evaluation dataset instructions.
+- `services/ml-service/evaluation/README.md` — evaluation artifact directory notes.
+- `scripts/verify-module-03.ps1` — local health and auth smoke checks.
 
-- `services/api/migrations/002_identity.sql` — additive schema migration.
-- `services/api/src/migrations.ts` — checksummed migration runner.
-- `services/api/src/auth/security.ts` — password/token helpers and audit writer.
-- `services/api/src/auth/middleware.ts` — JWT authentication, role guard and organization-scope guard.
-- `services/api/src/routes/auth.ts` — authentication and identity administration routes.
-- `services/api/scripts/create-admin.ts` — one-time platform-admin bootstrap.
-- `apps/web/src/components/AuthPanel.tsx` — citizen registration/sign-in panel.
-- `scripts/verify-module-02.ps1` — end-to-end smoke checks for Windows PowerShell.
+## Replaced files
 
-### Replaced files
+- `docker-compose.yml` — model/settings mounts, CPU inference defaults, configurable ML service URL, localhost-only ML port binding.
+- `.env.example` — Module 03 inference settings (do not replace a real `.env`).
+- `services/ml-service/Dockerfile`, `services/ml-service/requirements.txt`, `services/ml-service/app/main.py` — real image/video inference service.
+- `services/api/package.json`, `services/api/src/index.ts` — Multer dependencies, detection route registration, readiness/model status.
+- `apps/web/src/components/AuthPanel.tsx` — passes the in-memory access token/session to the protected detection panel and clears it on sign-out.
+- `apps/web/src/App.tsx`, `apps/web/src/styles.css` — Module 03 dashboard and detection UI.
+- `README.md`, `MODULES.md`, `TESTING.md`, `CHANGELOG.md`.
 
-- `.env.example`
-- `docker-compose.yml`
-- `README.md`, `MODULES.md`, `CHANGELOG.md`, `TESTING.md`
-- `services/api/package.json`, `services/api/tsconfig.json`, `services/api/Dockerfile`, `services/api/src/index.ts`
-- `apps/web/src/App.tsx`, `apps/web/src/styles.css`
+## Preserve
 
-## Preserve these files/data
+- Keep `.env`, including `JWT_ACCESS_SECRET`, database settings and any deliberate `ML_SERVICE_URL` setting.
+- Keep the `postgres_data` volume. Module 03 adds no database migration and does not alter existing data.
+- Put your own YOLO detection checkpoint at `services/ml-service/models/best.pt`. It is not included in this overlay and should not be committed to Git.
+- Keep your model's licence and dataset source information alongside your project documentation.
 
-- Do **not** replace your real `.env` with `.env.example`; merge only `JWT_ACCESS_SECRET` and `REFRESH_COOKIE_SECURE` if missing.
-- Do **not** delete `postgres_data`; the migration is additive.
-- Keep any local model checkpoints under `services/ml-service/models` for future modules.
-- If you have made your own changes in a file listed as replaced, back it up or merge carefully before overwriting.
+## Operational notes
 
-## Database behaviour
-
-At API startup, the runner creates `schema_migrations`, then executes `services/api/migrations/002_identity.sql` once. It records a SHA-256 checksum. If an applied migration file is later modified, the API stops startup rather than silently rerunning it; add a new numbered migration for future schema changes.
+- Default Compose inference installs CPU-only PyTorch. Native Windows CUDA inference is optional and described in `README.md`.
+- The ML service process remains live when the checkpoint is missing, but readiness and prediction requests report `503 model_not_loaded`.
+- Media is not stored as an incident in Module 03; that workflow is reserved for Module 04.

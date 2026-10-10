@@ -1,0 +1,8 @@
+# Lightweight requirements for fake-detector API tests; does not install torch/ultralytics.
+fastapi>=0.115,<1.0
+uvicorn[standard]>=0.30,<1.0
+python-multipart>=0.0.9,<1.0
+Pillow>=10.3,<13
+numpy==1.26.4
+opencv-python==4.9.0.80
+httpx>=0.27,<1.0

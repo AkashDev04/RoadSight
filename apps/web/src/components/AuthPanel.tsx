@@ -12,7 +12,10 @@ type User = {
 type AuthPayload = { user?: User; accessToken?: string; message?: string; error?: string };
 type Mode = "login" | "register";
 
-export default function AuthPanel() {
+export type RoadSightSession = { user: User; accessToken: string };
+type AuthPanelProps = { onSessionChange?: (session: RoadSightSession | null) => void };
+
+export default function AuthPanel({ onSessionChange }: AuthPanelProps = {}) {
   const [mode, setMode] = useState<Mode>("login");
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
@@ -28,7 +31,8 @@ export default function AuthPanel() {
     if (!payload.user || !payload.accessToken) throw new Error("The API returned an incomplete session response.");
     setUser(payload.user);
     setAccessToken(payload.accessToken);
-  }, []);
+    onSessionChange?.({ user: payload.user, accessToken: payload.accessToken });
+  }, [onSessionChange]);
 
   useEffect(() => {
     let cancelled = false;
@@ -72,6 +76,7 @@ export default function AuthPanel() {
       await fetch("/api/v1/auth/logout", { method: "POST", credentials: "include" });
     } finally {
       setUser(null); setAccessToken(null); setPassword("");
+      onSessionChange?.(null);
       setMessage("Signed out. Your refresh session was revoked."); setMessageError(false); setBusy(false);
     }
   };

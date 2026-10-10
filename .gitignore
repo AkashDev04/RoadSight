@@ -6,7 +6,7 @@ dist/
 coverage/
 __pycache__/
 *.py[cod]
-.venv/
+.venv*/
 venv/
 .DS_Store
 .idea/
@@ -14,3 +14,8 @@ venv/
 *.log
 uploads/
 evidence/
+services/ml-service/models/*.pt
+services/ml-service/datasets/**
+!services/ml-service/datasets/README.md
+services/ml-service/evaluation/*
+!services/ml-service/evaluation/README.md

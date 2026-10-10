@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import AuthPanel from "./components/AuthPanel";
+import AuthPanel, { type RoadSightSession } from "./components/AuthPanel";
+import DetectionPanel from "./components/DetectionPanel";
 import {
   Activity, ArrowDownRight, ArrowUpRight, BellRing, CheckCircle2, ChevronRight, CircleAlert,
   Clock3, Cpu, Database, FileSearch, Gauge, Globe2, LocateFixed, MapPinned, Radar, RefreshCw,
@@ -12,14 +13,14 @@ type Readiness = { status?: string; timestamp?: string; note?: string; services?
 type LocationSample = { latitude: number; longitude: number; accuracy: number; capturedAt: string };
 
 const serviceMeta: Array<{ key: string; label: string; detail: string; icon: LucideIcon }> = [
-  { key: "api", label: "API gateway", detail: "Node.js · Express · TypeScript", icon: Server },
+  { key: "api", label: "API gateway", detail: "Express · auth · protected uploads", icon: Server },
   { key: "database", label: "Spatial database", detail: "PostgreSQL · PostGIS", icon: Database },
   { key: "redis", label: "Job queue foundation", detail: "Redis · retries and reminders later", icon: Workflow },
-  { key: "ml_service", label: "AI inference service", detail: "Python · FastAPI scaffold", icon: Cpu },
+  { key: "ml_service", label: "AI inference service", detail: "Python · FastAPI · YOLO", icon: Cpu },
 ];
 const roadmap = [
-  { number: "02", title: "Identity & permissions", text: "Secure sessions, four roles, organization scoping and guarded endpoints.", status: "DONE" },
-  { number: "03", title: "Real detection pipeline", text: "Load the actual YOLO checkpoint and evaluate image/video inference.", status: "NEXT" },
+  { number: "02", title: "Identity & permissions", text: "Secure sessions, four roles, organization scoping and guarded endpoints.", status: "COMPLETE" },
+  { number: "03", title: "Real detection pipeline", text: "YOLO checkpoint loading, authenticated image/video inference, upload limits and held-out evaluation.", status: "CURRENT" },
   { number: "04", title: "GPS & incident ingestion", text: "Capture provenance, metadata and map-pin fallback; persist sightings.", status: "PLANNED" },
   { number: "05", title: "Duplicate matching", text: "Use PostGIS and evidence to connect sightings to canonical incidents.", status: "PLANNED" },
 ];
@@ -36,6 +37,10 @@ function formatAge(timestamp?: string) {
 
 export default function App() {
   const [readiness, setReadiness] = useState<Readiness | null>(null);
+  const [accessToken, setAccessToken] = useState<string | null>(null);
+  const handleSessionChange = useCallback((session: RoadSightSession | null) => {
+    setAccessToken(session?.accessToken ?? null);
+  }, []);
   const [healthState, setHealthState] = useState<ServiceState>("checking");
   const [apiState, setApiState] = useState<ServiceState>("checking");
   const [lastCheck, setLastCheck] = useState<string>();
@@ -119,14 +124,15 @@ export default function App() {
         <div className="workspace-label">WORKSPACE</div>
         <nav className="nav-list" aria-label="Main navigation">
           <a className="nav-link active" href="#overview"><Gauge size={17} /> Overview <span className="nav-indicator" /></a>
+          <a className="nav-link" href="#detection"><Cpu size={17} /> Detection</a>
           <a className="nav-link" href="#services"><Server size={17} /> Services</a>
           <a className="nav-link" href="#location"><MapPinned size={17} /> GPS diagnostics</a>
           <a className="nav-link" href="#roadmap"><Workflow size={17} /> Build roadmap</a>
         </nav>
         <div className="sidebar-bottom">
-          <div className="build-card"><div className="build-card-top"><span className="tiny-kicker">CURRENT BUILD</span><span className="module-chip">M02</span></div>
-            <div className="build-title">Foundation</div><div className="build-copy">Service skeleton, spatial data foundation and location policy.</div>
-            <div className="progress-track"><div className="progress-fill" /></div><div className="progress-caption"><span>Module 02 of 08</span><span>25%</span></div>
+          <div className="build-card"><div className="build-card-top"><span className="tiny-kicker">CURRENT BUILD</span><span className="module-chip">M03</span></div>
+            <div className="build-title">Detection pipeline</div><div className="build-copy">Secure media upload, YOLO inference and result review.</div>
+            <div className="progress-track"><div className="progress-fill" /></div><div className="progress-caption"><span>Module 03 of 08</span><span>37.5%</span></div>
           </div>
           <div className="side-footer"><ShieldCheck size={14} /> Privacy-first by design</div>
         </div>
@@ -140,20 +146,21 @@ export default function App() {
           </div>
         </header>
 
-        <section className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-line" /> MODULE 02 · IDENTITY & PERMISSIONS</div>
+        <section className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-line" /> MODULE 03 · YOLO DETECTION PIPELINE</div>
           <h1>Road intelligence,<br /><span>built to make an impact.</span></h1>
-          <p className="welcome-copy">A dependable foundation for AI-assisted road hazard reporting, spatial intelligence and verified repair workflows.</p>
+          <p className="welcome-copy">Upload a road photo or short clip for model-backed detection. Sign in to analyze media; detections are not saved as official incidents yet.</p>
         </div>
         <div className={`overall-card ${healthState}`}><div className="overall-icon">{healthState === "ok" ? <CheckCircle2 size={20} /> : healthState === "error" ? <CircleAlert size={20} /> : <Activity size={20} />}</div>
           <div><div className="overall-label">SYSTEM HEALTH</div><div className="overall-status">{healthState === "ok" ? "Core services online" : healthState === "error" ? "Needs attention" : "Checking services"}</div><div className="overall-time">{formatAge(lastCheck)}</div></div>
         </div></section>
 
-        <AuthPanel />
+        <AuthPanel onSessionChange={handleSessionChange} />
+        <DetectionPanel accessToken={accessToken} />
 
         <section className="metric-grid">
           <article className="metric-card"><div className="metric-heading"><span>Service health</span><span className="metric-icon blue"><Activity size={17} /></span></div><div className="metric-number">{serviceItems.filter((item) => item.state === "ok").length}<span> / 4</span></div><div className="metric-foot"><span className="mini-good"><ArrowUpRight size={13} /> Live checks</span><span>10 sec refresh</span></div></article>
           <article className="metric-card"><div className="metric-heading"><span>Spatial engine</span><span className="metric-icon violet"><Globe2 size={17} /></span></div><div className="metric-word">{readiness?.services?.database?.postgis ? "PostGIS" : "Pending"}</div><div className="metric-foot"><span>Geographic queries</span><span className="foot-dot" /></div></article>
-          <article className="metric-card"><div className="metric-heading"><span>Inference engine</span><span className="metric-icon mint"><Cpu size={17} /></span></div><div className="metric-word">Scaffold</div><div className="metric-foot"><span>Real model in Module 03</span><span className="foot-dot amber" /></div></article>
+          <article className="metric-card"><div className="metric-heading"><span>Inference engine</span><span className="metric-icon mint"><Cpu size={17} /></span></div><div className="metric-word">YOLO</div><div className="metric-foot"><span>Checkpoint required</span><span className="foot-dot amber" /></div></article>
           <article className="metric-card"><div className="metric-heading"><span>Location data</span><span className="metric-icon orange"><LocateFixed size={17} /></span></div><div className="metric-word">{location ? "Acquired" : "Opt-in"}</div><div className="metric-foot"><span>Permission required</span><span className="foot-dot" /></div></article>
         </section>
 
@@ -163,7 +170,7 @@ export default function App() {
             <div className="service-list">{serviceItems.map((service) => {
               const Icon = service.icon; const health = service.health;
               const secondary = service.key === "database" && health?.postgis ? `PostGIS ${health.postgis}`
-                : service.key === "ml_service" && health?.model_loaded === false ? "Online · model not integrated yet"
+                : service.key === "ml_service" && health?.model_loaded === false ? "Online · waiting for checkpoint"
                 : service.key === "database" && health?.database ? `Database: ${health.database}` : service.detail;
               return <div className="service-row" key={service.key}>
                 <div className={`service-icon ${service.key}`}><Icon size={18} /></div>
@@ -199,7 +206,7 @@ export default function App() {
               <div className="arch-node"><div className="arch-node-icon web-icon"><Globe2 size={17} /></div><div><strong>React + TypeScript</strong><span>Dashboard and GPS diagnostics</span></div><CheckCircle2 size={15} className="arch-check" /></div><div className="arch-connector" />
               <div className="arch-node"><div className="arch-node-icon api-icon"><Server size={17} /></div><div><strong>Express API</strong><span>Health and future domain APIs</span></div><CheckCircle2 size={15} className="arch-check" /></div><div className="arch-connector" />
               <div className="arch-node"><div className="arch-node-icon db-icon"><Database size={17} /></div><div><strong>PostGIS + Redis</strong><span>Spatial data and job foundation</span></div><ArrowDownRight size={15} className="arch-muted" /></div><div className="arch-connector" />
-              <div className="arch-node"><div className="arch-node-icon ml-icon"><Cpu size={17} /></div><div><strong>FastAPI ML service</strong><span>Inference arrives in Module 03</span></div><ArrowDownRight size={15} className="arch-muted" /></div>
+              <div className="arch-node"><div className="arch-node-icon ml-icon"><Cpu size={17} /></div><div><strong>FastAPI ML service</strong><span>YOLO image and sampled-video inference</span></div><ArrowDownRight size={15} className="arch-muted" /></div>
             </div>
             <div className="architecture-foot"><span className="pulse-small" /> <span>Docker Compose · Local network</span></div>
           </article>
@@ -211,7 +218,7 @@ export default function App() {
             </div>)}</div>
           </article>
         </aside></section>
-        <footer className="page-footer"><span>© RoadSight · Module 02 Identity & Permissions</span><span><ShieldCheck size={13} /> GPS sample stays in this browser · No coordinates persisted</span></footer>
+        <footer className="page-footer"><span>© RoadSight · Module 03 Detection Pipeline</span><span><ShieldCheck size={13} /> GPS sample stays in this browser · No coordinates persisted</span></footer>
       </main>
     </div>
   );

@@ -1,11 +1,13 @@
 import "dotenv/config";
 import express, { type ErrorRequestHandler, type Request, type Response } from "express";
+import multer from "multer";
 import cors from "cors";
 import helmet from "helmet";
 import { Pool } from "pg";
 import Redis from "ioredis";
 import { runMigrations } from "./migrations.js";
 import { registerAuthRoutes } from "./routes/auth.js";
+import { registerDetectionRoutes } from "./routes/detections.js";
 
 const PORT = Number(process.env.PORT ?? 4000);
 const allowedOrigins = (process.env.CORS_ORIGIN ?? "http://localhost:5173").split(",").map((v) => v.trim()).filter(Boolean);
@@ -33,9 +35,9 @@ app.use(helmet());
 app.use(cors({ origin: allowedOrigins, credentials: true }));
 app.use(express.json({ limit: "1mb" }));
 
-app.get("/", (_req: Request, res: Response) => res.json({ name: "RoadSight API", module: "02-identity-permissions" }));
+app.get("/", (_req: Request, res: Response) => res.json({ name: "RoadSight API", module: "03-detection" }));
 app.get("/api/v1/health/live", (_req: Request, res: Response) => res.json({
-  status: "alive", service: "roadsight-api", module: "02-identity-permissions", timestamp: new Date().toISOString(),
+  status: "alive", service: "roadsight-api", module: "03-detection", timestamp: new Date().toISOString(),
 }));
 
 async function checkDatabase() {
@@ -50,9 +52,12 @@ async function checkRedis() {
 async function checkMlService() {
   const response = await fetch(`${ML_SERVICE_URL}/health/live`, { signal: AbortSignal.timeout(2500) });
   if (!response.ok) throw new Error(`ML service responded with HTTP ${response.status}`);
-  const body = await response.json() as { service?: string; model_loaded?: boolean };
+  const body = await response.json() as { service?: string; model_loaded?: boolean; load_state?: string };
+  if (!body.model_loaded) {
+    throw new Error(`ML service is live, but its detection model is not loaded (state: ${body.load_state ?? "unknown"}). Place a compatible YOLO checkpoint at services/ml-service/models/best.pt and restart the ML service.`);
+  }
   return { status: "ok", service: body.service ?? "roadsight-ml-service",
-    mode: body.model_loaded ? "model_loaded" : "scaffold_only", model_loaded: Boolean(body.model_loaded) };
+    mode: "model_loaded", model_loaded: true };
 }
 app.get("/api/v1/health/ready", async (_req: Request, res: Response) => {
   const results = await Promise.allSettled([checkDatabase(), checkRedis(), checkMlService()]);
@@ -67,24 +72,34 @@ app.get("/api/v1/health/ready", async (_req: Request, res: Response) => {
     }
   });
   res.status(healthy ? 200 : 503).json({
-    status: healthy ? "healthy" : "degraded", module: "02-identity-permissions", timestamp: new Date().toISOString(),
-    services, note: "Authentication and role checks are enabled. ML inference remains scaffold-only until Module 03.",
+    status: healthy ? "healthy" : "degraded", module: "03-detection", timestamp: new Date().toISOString(),
+    services, note: "Authenticated image/video detection is available only when a compatible YOLO checkpoint is loaded.",
   });
 });
 app.get("/api/v1/meta", (_req: Request, res: Response) => res.json({
-  product: "RoadSight", module: "02-identity-permissions",
+  product: "RoadSight", module: "03-detection",
   roles: ["citizen", "authority", "contractor", "platform_admin"],
   locationSources: ["device_gps", "exif_gps", "manual_pin", "authority_pin", "unknown"],
   features: { authentication: "enabled", roleAuthorization: "enabled", organizationScoping: "enabled",
-    realInference: "planned_module_03", incidentIngestion: "planned_module_04", spatialMatching: "planned_module_05" },
+    realInference: "enabled_module_03", imageDetection: "enabled", sampledVideoDetection: "enabled",
+    incidentIngestion: "planned_module_04", spatialMatching: "planned_module_05" },
 }));
 
 registerAuthRoutes(app, pool, { jwtSecret: JWT_ACCESS_SECRET, refreshCookieSecure: REFRESH_COOKIE_SECURE, allowedOrigins });
+registerDetectionRoutes(app, pool, { jwtSecret: JWT_ACCESS_SECRET, mlServiceUrl: ML_SERVICE_URL });
 
 const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
   // Avoid returning database errors, SQL, stack traces or secrets to clients.
-  console.error("[roadsight-api] request failed", error instanceof Error ? error.message : "unknown error");
   if (res.headersSent) return;
+  if (error instanceof multer.MulterError) {
+    const tooLarge = error.code === "LIMIT_FILE_SIZE";
+    res.status(tooLarge ? 413 : 400).json({
+      error: tooLarge ? "file_too_large" : "invalid_upload",
+      message: tooLarge ? "The upload exceeds the configured file-size limit." : "Provide exactly one file in the multipart field named 'file'.",
+    });
+    return;
+  }
+  console.error("[roadsight-api] request failed", error instanceof Error ? error.message : "unknown error");
   res.status(500).json({ error: "internal_server_error", message: "The request could not be completed." });
 };
 app.use(errorHandler);
@@ -104,7 +119,7 @@ process.on("SIGTERM", () => void shutdown("SIGTERM"));
 
 async function start() {
   await runMigrations(pool);
-  server = app.listen(PORT, "0.0.0.0", () => console.log(`[roadsight-api] listening on :${PORT} (Module 02)`));
+  server = app.listen(PORT, "0.0.0.0", () => console.log(`[roadsight-api] listening on :${PORT} (Module 03)`));
 }
 start().catch(async (error: unknown) => {
   console.error("[roadsight-api] startup failed", error instanceof Error ? error.message : "unknown error");

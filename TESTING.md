@@ -1,37 +1,69 @@
-# RoadSight Module 02 test checklist
+# Module 03 verification checklist
 
-## Module 01 regression checks
+Run from `D:\RoadSight` after merging the overlay and placing your compatible `best.pt` checkpoint under `services\ml-service\models`.
 
-- [ ] `docker compose ps -a` shows database, Redis, API, ML service and web containers running/healthy as applicable.
-- [ ] `http://localhost:5173` opens.
-- [ ] `http://localhost:4000/api/v1/health/live` returns `status: alive`.
-- [ ] `http://localhost:4000/api/v1/health/ready` returns dependency status (ML mode remains `scaffold_only` until Module 03).
-- [ ] `http://localhost:8000/health/live` returns liveness.
-- [ ] GPS diagnostic asks before accessing the browser's location and does not submit coordinates.
+## 0. Unit/API test suite
 
-## Module 02 automated smoke checks
+On Windows with Python 3.11, run in an isolated development environment:
 
-Run the admin bootstrap command once, then `.\scripts\verify-module-02.ps1` from project root. The script asserts:
+```powershell
+cd D:\RoadSight\services\ml-service
+py -3.11 -m venv .venv-test
+.\.venv-test\Scripts\Activate.ps1
+python -m pip install -r requirements-dev.txt
+python -m unittest discover -s tests -v
+```
 
-- [ ] Admin login issues an access token and refresh cookie.
-- [ ] `GET /api/v1/auth/me` requires a valid bearer token.
-- [ ] Public citizen signup works and cannot request an authority/admin role.
-- [ ] An unauthenticated admin API call is denied.
-- [ ] Platform admin can create municipality organizations and provision an authority into a municipality.
-- [ ] Authority can list members of its own organization.
-- [ ] Authority receives 403 when attempting to access a different organization.
-- [ ] Citizen receives 403 on the organization-members endpoint.
-- [ ] Refresh rotates the cookie; the newly rotated token works.
-- [ ] Logout clears/revokes the presented refresh token; attempting refresh afterward returns 401.
+The automated endpoint tests use a fake detector; real checkpoint accuracy is assessed separately.
 
-## Review manually
+## 1. Compose and health
 
-- [ ] `app_users.password_hash` stores a bcrypt hash, not the password.
-- [ ] `refresh_sessions.token_hash` stores a SHA-256 digest; the raw refresh token is not stored.
-- [ ] Public signup always creates `citizen`; it ignores any submitted role field.
-- [ ] Existing `.env` is preserved and contains a generated `JWT_ACCESS_SECRET`.
-- [ ] No command deletes or recreates the `postgres_data` volume.
+```powershell
+docker compose config --quiet
+docker compose up --build -d
+docker compose ps
+Invoke-RestMethod http://localhost:8000/health/live
+Invoke-RestMethod http://localhost:8000/health/ready
+Invoke-RestMethod http://localhost:8000/model/info
+Invoke-RestMethod http://localhost:4000/api/v1/health/live
+Invoke-RestMethod http://localhost:4000/api/v1/health/ready
+```
 
-## Operational caveat
+Expected: liveness returns `alive`, model readiness returns `ready`, `model_loaded` is `true`, model task is `detect`, and the API readiness response is `healthy`. If no checkpoint is present, the ML service must stay live but readiness must return HTTP 503 with `checkpoint_missing`; prediction requests must not pretend to run a model.
 
-The authoring/build environment does not provide Docker, and dependency installation was not available for completing the end-to-end Compose run during package assembly. The smoke script is intended to be run against the local Windows/Docker environment and is not a claim that the full stack passed here.
+## 2. Protected endpoint behavior
+
+```powershell
+$code = & curl.exe -s -o NUL -w "%{http_code}" -X POST http://localhost:4000/api/v1/detections/image
+if ($code -ne "401") { throw "Expected unauthenticated request to return 401; got $code" }
+"Unauthenticated detection request correctly rejected with HTTP $code"
+```
+
+Then sign in to the dashboard at `http://localhost:5173` and upload a valid photo. Verify the result shows class label, confidence, bounded image coordinates, a request ID and inference time. No database incident should be created in Module 03.
+
+For an authenticated API call outside the UI, use an access token returned by `/api/v1/auth/login`:
+
+```powershell
+curl.exe --fail-with-body -H "Authorization: Bearer YOUR_ACCESS_TOKEN" -F "file=@D:\PATH\TO\road-photo.jpg" "http://localhost:4000/api/v1/detections/image?confidence=0.25"
+curl.exe --fail-with-body -H "Authorization: Bearer YOUR_ACCESS_TOKEN" -F "file=@D:\PATH\TO\short-road-video.mp4" "http://localhost:4000/api/v1/detections/video?confidence=0.25"
+```
+
+Replace the sample paths and token. Do not publish or commit real access tokens.
+
+## 3. Negative upload cases
+
+Confirm an unsupported extension is rejected (HTTP 415), invalid image bytes are rejected (HTTP 400), an image larger than the configured limit is rejected (HTTP 413), invalid confidence values are rejected (HTTP 422), and a video over the configured duration is rejected (HTTP 413). These limits are defensive defaults and can be tuned via environment variables.
+
+## 4. Model evaluation
+
+Put a valid dataset YAML in `services\ml-service\datasets` and verify the YAML paths and class indices. Run `docker compose exec ml-service python -m app.evaluate --data /app/datasets/roadsight.yaml --split test`. Verify metrics JSON and plots appear under `services\ml-service\evaluation`. Do not report validation-set scores as held-out test performance.
+
+## 5. Logs / recovery
+
+```powershell
+docker compose logs --tail=150 ml-service
+docker compose logs --tail=100 api
+docker compose logs --tail=100 web
+```
+
+This delivery was statically validated in the packaging environment. Full dependency installation, Docker image build and inference with your actual checkpoint must be verified on your Windows machine; the model weights are local and not bundled.
