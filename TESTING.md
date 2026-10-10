@@ -1,38 +1,37 @@
-# Module 01 verification checklist
+# RoadSight Module 02 test checklist
 
-Run `docker compose up --build`, then test:
+## Module 01 regression checks
 
-## Browser
-- [ ] Dashboard loads at http://localhost:5173.
-- [ ] The service monitor eventually shows API, PostGIS, Redis and ML service online.
-- [ ] ML service says model inference is not integrated yet (expected in Module 01).
-- [ ] Click **Test device location**, grant permission, and confirm coordinates, accuracy and timestamp appear.
-- [ ] Confirm the page says coordinates are not uploaded or saved.
-- [ ] Clear the sample; coordinates disappear.
-- [ ] Deny permission and confirm a readable error appears.
+- [ ] `docker compose ps -a` shows database, Redis, API, ML service and web containers running/healthy as applicable.
+- [ ] `http://localhost:5173` opens.
+- [ ] `http://localhost:4000/api/v1/health/live` returns `status: alive`.
+- [ ] `http://localhost:4000/api/v1/health/ready` returns dependency status (ML mode remains `scaffold_only` until Module 03).
+- [ ] `http://localhost:8000/health/live` returns liveness.
+- [ ] GPS diagnostic asks before accessing the browser's location and does not submit coordinates.
 
-## PowerShell
-```powershell
-Invoke-RestMethod http://localhost:4000/api/v1/health/live
-Invoke-RestMethod http://localhost:4000/api/v1/health/ready
-Invoke-RestMethod http://localhost:4000/api/v1/meta
-Invoke-RestMethod http://localhost:8000/health/live
-Invoke-RestMethod http://localhost:8000/health/ready
-docker compose ps
-```
+## Module 02 automated smoke checks
 
-## Database
-```powershell
-docker compose exec database psql -U roadsight -d roadsight -c "SELECT PostGIS_Full_Version();"
-docker compose exec database psql -U roadsight -d roadsight -c "\dt"
-```
-Tables expected: `organizations`, `app_users`, `road_incidents`, `sightings`, `work_orders`, and `audit_events`.
+Run the admin bootstrap command once, then `.\scripts\verify-module-02.ps1` from project root. The script asserts:
 
-## Logs
-```powershell
-docker compose logs --tail=100 api
-docker compose logs --tail=100 web
-docker compose logs --tail=100 ml-service
-```
+- [ ] Admin login issues an access token and refresh cookie.
+- [ ] `GET /api/v1/auth/me` requires a valid bearer token.
+- [ ] Public citizen signup works and cannot request an authority/admin role.
+- [ ] An unauthenticated admin API call is denied.
+- [ ] Platform admin can create municipality organizations and provision an authority into a municipality.
+- [ ] Authority can list members of its own organization.
+- [ ] Authority receives 403 when attempting to access a different organization.
+- [ ] Citizen receives 403 on the organization-members endpoint.
+- [ ] Refresh rotates the cookie; the newly rotated token works.
+- [ ] Logout clears/revokes the presented refresh token; attempting refresh afterward returns 401.
 
-This module has not been run on your exact Windows/Docker installation; the checklist is for local verification. If a check fails, share the complete command output or screenshot.
+## Review manually
+
+- [ ] `app_users.password_hash` stores a bcrypt hash, not the password.
+- [ ] `refresh_sessions.token_hash` stores a SHA-256 digest; the raw refresh token is not stored.
+- [ ] Public signup always creates `citizen`; it ignores any submitted role field.
+- [ ] Existing `.env` is preserved and contains a generated `JWT_ACCESS_SECRET`.
+- [ ] No command deletes or recreates the `postgres_data` volume.
+
+## Operational caveat
+
+The authoring/build environment does not provide Docker, and dependency installation was not available for completing the end-to-end Compose run during package assembly. The smoke script is intended to be run against the local Windows/Docker environment and is not a claim that the full stack passed here.

@@ -49,6 +49,8 @@ services:
       NODE_ENV: development
       PORT: 4000
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET in .env before starting Module 02}
+      REFRESH_COOKIE_SECURE: ${REFRESH_COOKIE_SECURE:-false}
       DATABASE_URL: postgresql://${POSTGRES_USER:-roadsight}:${POSTGRES_PASSWORD:-roadsight_dev_only_change_me}@database:5432/${POSTGRES_DB:-roadsight}
       REDIS_URL: redis://redis:6379
       ML_SERVICE_URL: http://ml-service:8000

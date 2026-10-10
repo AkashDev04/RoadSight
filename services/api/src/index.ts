@@ -1,16 +1,23 @@
 import "dotenv/config";
-import express, { type Request, type Response } from "express";
+import express, { type ErrorRequestHandler, type Request, type Response } from "express";
 import cors from "cors";
 import helmet from "helmet";
 import { Pool } from "pg";
 import Redis from "ioredis";
+import { runMigrations } from "./migrations.js";
+import { registerAuthRoutes } from "./routes/auth.js";
 
 const PORT = Number(process.env.PORT ?? 4000);
 const allowedOrigins = (process.env.CORS_ORIGIN ?? "http://localhost:5173").split(",").map((v) => v.trim()).filter(Boolean);
 const DATABASE_URL = process.env.DATABASE_URL;
 const REDIS_URL = process.env.REDIS_URL ?? "redis://localhost:6379";
 const ML_SERVICE_URL = (process.env.ML_SERVICE_URL ?? "http://localhost:8000").replace(/\/$/, "");
+const JWT_ACCESS_SECRET = process.env.JWT_ACCESS_SECRET;
+const REFRESH_COOKIE_SECURE = process.env.REFRESH_COOKIE_SECURE === "true";
 if (!DATABASE_URL) throw new Error("DATABASE_URL is required.");
+if (!JWT_ACCESS_SECRET || JWT_ACCESS_SECRET.length < 32) {
+  throw new Error("JWT_ACCESS_SECRET must be set to a random secret containing at least 32 characters. See Module 02 instructions.");
+}
 
 const pool = new Pool({ connectionString: DATABASE_URL, max: 10, connectionTimeoutMillis: 2500, idleTimeoutMillis: 30000 });
 const redis = new Redis(REDIS_URL, {
@@ -23,12 +30,12 @@ const redis = new Redis(REDIS_URL, {
 const app = express();
 app.disable("x-powered-by");
 app.use(helmet());
-app.use(cors({ origin: allowedOrigins, credentials: false }));
+app.use(cors({ origin: allowedOrigins, credentials: true }));
 app.use(express.json({ limit: "1mb" }));
 
-app.get("/", (_req: Request, res: Response) => res.json({ name: "RoadSight API", module: "01-foundation" }));
+app.get("/", (_req: Request, res: Response) => res.json({ name: "RoadSight API", module: "02-identity-permissions" }));
 app.get("/api/v1/health/live", (_req: Request, res: Response) => res.json({
-  status: "alive", service: "roadsight-api", module: "01-foundation", timestamp: new Date().toISOString(),
+  status: "alive", service: "roadsight-api", module: "02-identity-permissions", timestamp: new Date().toISOString(),
 }));
 
 async function checkDatabase() {
@@ -60,27 +67,48 @@ app.get("/api/v1/health/ready", async (_req: Request, res: Response) => {
     }
   });
   res.status(healthy ? 200 : 503).json({
-    status: healthy ? "healthy" : "degraded", module: "01-foundation", timestamp: new Date().toISOString(),
-    services, note: "The ML service is scaffold-only in Module 01; model inference is not implemented yet.",
+    status: healthy ? "healthy" : "degraded", module: "02-identity-permissions", timestamp: new Date().toISOString(),
+    services, note: "Authentication and role checks are enabled. ML inference remains scaffold-only until Module 03.",
   });
 });
 app.get("/api/v1/meta", (_req: Request, res: Response) => res.json({
-  product: "RoadSight", module: "01-foundation",
-  rolesPlanned: ["citizen", "authority", "contractor", "platform_admin"],
+  product: "RoadSight", module: "02-identity-permissions",
+  roles: ["citizen", "authority", "contractor", "platform_admin"],
   locationSources: ["device_gps", "exif_gps", "manual_pin", "authority_pin", "unknown"],
-  features: { authentication: "planned_module_02", realInference: "planned_module_03",
-    incidentIngestion: "planned_module_04", spatialMatching: "planned_module_05" },
+  features: { authentication: "enabled", roleAuthorization: "enabled", organizationScoping: "enabled",
+    realInference: "planned_module_03", incidentIngestion: "planned_module_04", spatialMatching: "planned_module_05" },
 }));
 
-const server = app.listen(PORT, "0.0.0.0", () => console.log(`[roadsight-api] listening on :${PORT}`));
+registerAuthRoutes(app, pool, { jwtSecret: JWT_ACCESS_SECRET, refreshCookieSecure: REFRESH_COOKIE_SECURE, allowedOrigins });
+
+const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
+  // Avoid returning database errors, SQL, stack traces or secrets to clients.
+  console.error("[roadsight-api] request failed", error instanceof Error ? error.message : "unknown error");
+  if (res.headersSent) return;
+  res.status(500).json({ error: "internal_server_error", message: "The request could not be completed." });
+};
+app.use(errorHandler);
+
+let server: ReturnType<typeof app.listen> | undefined;
 let stopping = false;
 async function shutdown(signal: string) {
   if (stopping) return;
   stopping = true;
   console.log(`[roadsight-api] received ${signal}; shutting down`);
-  server.close();
+  if (server) await new Promise<void>((resolve) => server!.close(() => resolve()));
   await Promise.allSettled([pool.end(), redis.quit()]);
   process.exit(0);
 }
 process.on("SIGINT", () => void shutdown("SIGINT"));
 process.on("SIGTERM", () => void shutdown("SIGTERM"));
+
+async function start() {
+  await runMigrations(pool);
+  server = app.listen(PORT, "0.0.0.0", () => console.log(`[roadsight-api] listening on :${PORT} (Module 02)`));
+}
+start().catch(async (error: unknown) => {
+  console.error("[roadsight-api] startup failed", error instanceof Error ? error.message : "unknown error");
+  await Promise.allSettled([pool.end()]);
+  redis.disconnect();
+  process.exit(1);
+});

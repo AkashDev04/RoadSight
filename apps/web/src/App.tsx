@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import AuthPanel from "./components/AuthPanel";
 import {
   Activity, ArrowDownRight, ArrowUpRight, BellRing, CheckCircle2, ChevronRight, CircleAlert,
   Clock3, Cpu, Database, FileSearch, Gauge, Globe2, LocateFixed, MapPinned, Radar, RefreshCw,
@@ -17,8 +18,8 @@ const serviceMeta: Array<{ key: string; label: string; detail: string; icon: Luc
   { key: "ml_service", label: "AI inference service", detail: "Python · FastAPI scaffold", icon: Cpu },
 ];
 const roadmap = [
-  { number: "02", title: "Identity & permissions", text: "Secure login, four roles, tenant isolation and authorization tests.", status: "NEXT" },
-  { number: "03", title: "Real detection pipeline", text: "Load the actual YOLO checkpoint and evaluate image/video inference.", status: "PLANNED" },
+  { number: "02", title: "Identity & permissions", text: "Secure sessions, four roles, organization scoping and guarded endpoints.", status: "DONE" },
+  { number: "03", title: "Real detection pipeline", text: "Load the actual YOLO checkpoint and evaluate image/video inference.", status: "NEXT" },
   { number: "04", title: "GPS & incident ingestion", text: "Capture provenance, metadata and map-pin fallback; persist sightings.", status: "PLANNED" },
   { number: "05", title: "Duplicate matching", text: "Use PostGIS and evidence to connect sightings to canonical incidents.", status: "PLANNED" },
 ];
@@ -123,9 +124,9 @@ export default function App() {
           <a className="nav-link" href="#roadmap"><Workflow size={17} /> Build roadmap</a>
         </nav>
         <div className="sidebar-bottom">
-          <div className="build-card"><div className="build-card-top"><span className="tiny-kicker">CURRENT BUILD</span><span className="module-chip">M01</span></div>
+          <div className="build-card"><div className="build-card-top"><span className="tiny-kicker">CURRENT BUILD</span><span className="module-chip">M02</span></div>
             <div className="build-title">Foundation</div><div className="build-copy">Service skeleton, spatial data foundation and location policy.</div>
-            <div className="progress-track"><div className="progress-fill" /></div><div className="progress-caption"><span>Module 01 of 08</span><span>12.5%</span></div>
+            <div className="progress-track"><div className="progress-fill" /></div><div className="progress-caption"><span>Module 02 of 08</span><span>25%</span></div>
           </div>
           <div className="side-footer"><ShieldCheck size={14} /> Privacy-first by design</div>
         </div>
@@ -139,13 +140,15 @@ export default function App() {
           </div>
         </header>
 
-        <section className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-line" /> MODULE 01 · FOUNDATION</div>
+        <section className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-line" /> MODULE 02 · IDENTITY & PERMISSIONS</div>
           <h1>Road intelligence,<br /><span>built to make an impact.</span></h1>
           <p className="welcome-copy">A dependable foundation for AI-assisted road hazard reporting, spatial intelligence and verified repair workflows.</p>
         </div>
         <div className={`overall-card ${healthState}`}><div className="overall-icon">{healthState === "ok" ? <CheckCircle2 size={20} /> : healthState === "error" ? <CircleAlert size={20} /> : <Activity size={20} />}</div>
           <div><div className="overall-label">SYSTEM HEALTH</div><div className="overall-status">{healthState === "ok" ? "Core services online" : healthState === "error" ? "Needs attention" : "Checking services"}</div><div className="overall-time">{formatAge(lastCheck)}</div></div>
         </div></section>
+
+        <AuthPanel />
 
         <section className="metric-grid">
           <article className="metric-card"><div className="metric-heading"><span>Service health</span><span className="metric-icon blue"><Activity size={17} /></span></div><div className="metric-number">{serviceItems.filter((item) => item.state === "ok").length}<span> / 4</span></div><div className="metric-foot"><span className="mini-good"><ArrowUpRight size={13} /> Live checks</span><span>10 sec refresh</span></div></article>
@@ -186,7 +189,7 @@ export default function App() {
                 {locationError && <div className="error-help"><TriangleAlert size={14} /> {locationMessage}</div>}
               </div>
             </div>
-            <div className="location-policy"><BellRing size={15} /><div><strong>Important for uploaded media</strong><span>The uploader's current position is not necessarily where an older photo or video was recorded. Future ingestion will prefer capture metadata, then request a map pin, and keep location provenance.</span></div></div>
+            <div className="location-policy"><BellRing size={15} /><div><strong>Important for uploaded media</strong><span>The uploader's current position is not necessarily where an older photo or video was recorded. Module 04 will prefer capture metadata, then request a map pin, and keep location provenance.</span></div></div>
           </article>
         </div>
 
@@ -203,12 +206,12 @@ export default function App() {
 
           <article className="panel roadmap-panel" id="roadmap"><div className="panel-header"><div><div className="panel-title">Build roadmap</div><div className="panel-subtitle">One verifiable module at a time</div></div><FileSearch size={17} className="header-muted" /></div>
             <div className="roadmap-list">{roadmap.map((item, index) => <div className="roadmap-item" key={item.number}>
-              <div className={`roadmap-number ${index === 0 ? "next" : ""}`}>{item.number}</div>
-              <div className="roadmap-text"><div className="roadmap-title">{item.title}</div><p>{item.text}</p><span className={`roadmap-status ${index === 0 ? "next" : ""}`}>{item.status}</span></div>
+              <div className={`roadmap-number ${index === 0 ? "done" : index === 1 ? "next" : ""}`}>{item.number}</div>
+              <div className="roadmap-text"><div className="roadmap-title">{item.title}</div><p>{item.text}</p><span className={`roadmap-status ${index === 0 ? "done" : index === 1 ? "next" : ""}`}>{item.status}</span></div>
             </div>)}</div>
           </article>
         </aside></section>
-        <footer className="page-footer"><span>© RoadSight · Module 01 Foundation</span><span><ShieldCheck size={13} /> GPS sample stays in this browser · No coordinates persisted</span></footer>
+        <footer className="page-footer"><span>© RoadSight · Module 02 Identity & Permissions</span><span><ShieldCheck size={13} /> GPS sample stays in this browser · No coordinates persisted</span></footer>
       </main>
     </div>
   );
