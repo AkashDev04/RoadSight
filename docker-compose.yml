@@ -73,6 +73,9 @@ services:
       MAX_IMAGE_MB: ${MAX_IMAGE_MB:-20}
       MAX_VIDEO_MB: ${MAX_VIDEO_MB:-100}
       ML_REQUEST_TIMEOUT_MS: ${ML_REQUEST_TIMEOUT_MS:-180000}
+      EVIDENCE_STORAGE_PATH: /app/data/evidence
+    volumes:
+      - ./data/evidence:/app/data/evidence
     ports:
       - "${API_PORT:-4000}:4000"
     depends_on:

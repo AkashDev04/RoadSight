@@ -1,12 +1,12 @@
 # Changelog
 
-## Module 03 — YOLO Detection Pipeline
+## Module 04 — Location, Metadata & Persistent Sightings
 
-- Added a local-only Ultralytics detection checkpoint loader with CPU/CUDA device selection and explicit readiness state.
-- Added bounded image validation and inference for JPG/JPEG, PNG and WEBP.
-- Added bounded video sampling, codec/metadata checks, per-frame detections and automatic temporary-file cleanup.
-- Added authenticated, rate-limited API gateway upload routes with file size caps and timeout handling.
-- Added dashboard upload UI, confidence-threshold control, detection summaries, bounding boxes and video frame results.
-- Added held-out dataset evaluation CLI and model/dataset setup instructions.
-- Added Compose mounts for model, dataset and evaluation directories; kept the ML port bound to localhost.
-- No database migration or persistence of uploaded evidence was introduced.
+- Added additive migration for capture metadata, detection summaries, media fields, location observation time and provenance.
+- Made sighting coordinates nullable only to support an explicit `unknown` source; paired coordinates remain required for any located sighting.
+- Added server-side image EXIF parsing via `exifr`, strict location-mode policy, browser GPS timestamp/accuracy recording and manually entered coordinates.
+- Added signed 30-minute Module 03 detection receipts tied to the current user and exact media SHA-256 digest.
+- Added authenticated sighting save, detail and user-scoped history endpoints, audit events and local persistent evidence-file storage.
+- Added frontend capture/save and persisted-history panels without replacing the Module 03 image/video detector UI.
+- Added location policy unit tests, an API smoke-test script, and a live-container YOLOv12 compatibility/inference preflight.
+- Preserved the ML service Dockerfile, requirements, inference code and model checkpoint so existing local YOLOv12 compatibility changes are not overwritten.

@@ -1,69 +1,78 @@
-# Module 03 verification checklist
+# Module 04 testing checklist
 
-Run from `D:\RoadSight` after merging the overlay and placing your compatible `best.pt` checkpoint under `services\ml-service\models`.
+## 0. Verify actual YOLOv12 runtime before blaming or changing Module 04
 
-## 0. Unit/API test suite
-
-On Windows with Python 3.11, run in an isolated development environment:
+From `D:\RoadSight`, run:
 
 ```powershell
-cd D:\RoadSight\services\ml-service
-py -3.11 -m venv .venv-test
-.\.venv-test\Scripts\Activate.ps1
-python -m pip install -r requirements-dev.txt
-python -m unittest discover -s tests -v
+.\scripts\verify-yolov12-container.ps1
 ```
 
-The automated endpoint tests use a fake detector; real checkpoint accuracy is assessed separately.
+It reports PyTorch version, CUDA availability, the imported Ultralytics/YOLOv12 source file and AAttn constructor signature, then checks `/model/info`. Use the optional direct image/video inference prompts. This inspects the **running container**, not just the Dockerfile. If the model doesn't load, inspect `docker compose logs --tail=160 ml-service`; do not patch `best.pt` or fake a qkv layer.
 
-## 1. Compose and health
+## 1. Build and health
 
 ```powershell
 docker compose config --quiet
-docker compose up --build -d
+docker compose build api web
+docker compose up -d
 docker compose ps
-Invoke-RestMethod http://localhost:8000/health/live
-Invoke-RestMethod http://localhost:8000/health/ready
-Invoke-RestMethod http://localhost:8000/model/info
 Invoke-RestMethod http://localhost:4000/api/v1/health/live
-Invoke-RestMethod http://localhost:4000/api/v1/health/ready
+Invoke-RestMethod http://localhost:8000/health/live
+Invoke-RestMethod http://localhost:8000/model/info
 ```
 
-Expected: liveness returns `alive`, model readiness returns `ready`, `model_loaded` is `true`, model task is `detect`, and the API readiness response is `healthy`. If no checkpoint is present, the ML service must stay live but readiness must return HTTP 503 with `checkpoint_missing`; prediction requests must not pretend to run a model.
+Expected: API liveness succeeds; the ML model reports `model_loaded: true` and `task: detect`. Module 04 commands deliberately do not rebuild `ml-service`, to avoid changing the floating YOLOv12 source revision. If the ML container needs rebuilding, pin the known-good YOLOv12 Git commit first and verify the separate Module 03 compatibility flow.
 
-## 2. Protected endpoint behavior
+## 2. API tests
 
 ```powershell
-$code = & curl.exe -s -o NUL -w "%{http_code}" -X POST http://localhost:4000/api/v1/detections/image
-if ($code -ne "401") { throw "Expected unauthenticated request to return 401; got $code" }
-"Unauthenticated detection request correctly rejected with HTTP $code"
+docker compose exec -T api npm test
+docker compose exec -T api npm run typecheck
+.\scripts\verify-module-03.ps1
+.\scripts\verify-module-04.ps1
 ```
 
-Then sign in to the dashboard at `http://localhost:5173` and upload a valid photo. Verify the result shows class label, confidence, bounded image coordinates, a request ID and inference time. No database incident should be created in Module 03.
+Expected unit coverage:
 
-For an authenticated API call outside the UI, use an access token returned by `/api/v1/auth/login`:
+- EXIF GPS is only selected when EXIF mode was explicit.
+- Missing EXIF GPS does not silently fall back to browser GPS or typed coordinates.
+- EXIF GPS mode is rejected for video.
+- Device GPS includes accuracy and observation time.
+- Out-of-range coordinates, invalid accuracy and stale timestamps are rejected.
+- Unknown-location reports can be saved with null coordinates and explicit follow-up provenance.
+
+## 3. Dashboard regression: Module 03 still works
+
+1. Open `http://localhost:5173` and sign in.
+2. Select a road image, run detection, and confirm the class, confidence, boxes and metrics still display.
+3. Select a short road video, run detection, and confirm sampled-frame timestamps and results still display.
+4. Try while logged out; both the detection and sighting-save actions must remain protected.
+5. Save the original image as a sighting (the save request reuses the same bytes plus the server-signed receipt; it does not rerun YOLO).
+6. Refresh the page. The saved record should remain in “Your submitted evidence”.
+
+## 4. Location provenance cases
+
+- **EXIF image:** choose embedded GPS. If embedded GPS exists, the database source is `exif_gps`; if not, the server returns a clear `exif_gps_not_found` response and does not substitute current GPS.
+- **Device GPS:** click the location button and save. Source must be `device_gps`, accuracy and browser timestamp are stored. Use this only if current location is also where the media was recorded.
+- **Manual coordinates:** enter valid latitude/longitude. Source is `manual_pin`; accuracy remains unknown.
+- **Unknown:** save without coordinates. DB latitude/longitude remain null, source is `unknown`, and provenance says follow-up is required.
+- **Tampered media:** after running detection, change the selected file (or select a different file) and attempt saving with the old receipt. It must be rejected because the SHA-256 doesn't match.
+- **Expired receipt:** wait more than 30 minutes after detection, then attempt to save. It should request a new detection.
+
+## 5. Persistence inspection
 
 ```powershell
-curl.exe --fail-with-body -H "Authorization: Bearer YOUR_ACCESS_TOKEN" -F "file=@D:\PATH\TO\road-photo.jpg" "http://localhost:4000/api/v1/detections/image?confidence=0.25"
-curl.exe --fail-with-body -H "Authorization: Bearer YOUR_ACCESS_TOKEN" -F "file=@D:\PATH\TO\short-road-video.mp4" "http://localhost:4000/api/v1/detections/video?confidence=0.25"
+docker compose exec -T database psql -U roadsight -d roadsight -c "SELECT id, location_source, latitude, longitude, media_kind, review_status, evidence_uri, created_at FROM sightings ORDER BY created_at DESC LIMIT 10;"
+Get-ChildItem .\data\evidence\sightings
 ```
 
-Replace the sample paths and token. Do not publish or commit real access tokens.
+If `.env` changes the database name/user, substitute the configured values in the psql command. The local evidence folder and database must both be backed up.
 
-## 3. Negative upload cases
+## Known limitations
 
-Confirm an unsupported extension is rejected (HTTP 415), invalid image bytes are rejected (HTTP 400), an image larger than the configured limit is rejected (HTTP 413), invalid confidence values are rejected (HTTP 422), and a video over the configured duration is rejected (HTTP 413). These limits are defensive defaults and can be tuned via environment variables.
-
-## 4. Model evaluation
-
-Put a valid dataset YAML in `services\ml-service\datasets` and verify the YAML paths and class indices. Run `docker compose exec ml-service python -m app.evaluate --data /app/datasets/roadsight.yaml --split test`. Verify metrics JSON and plots appear under `services\ml-service\evaluation`. Do not report validation-set scores as held-out test performance.
-
-## 5. Logs / recovery
-
-```powershell
-docker compose logs --tail=150 ml-service
-docker compose logs --tail=100 api
-docker compose logs --tail=100 web
-```
-
-This delivery was statically validated in the packaging environment. Full dependency installation, Docker image build and inference with your actual checkpoint must be verified on your Windows machine; the model weights are local and not bundled.
+- Full Docker build/runtime tests must be executed on the developer machine; this build environment has no Docker daemon and cannot inspect the user's live container.
+- Embedded image GPS parsing depends on the media actually containing supported EXIF/GPS tags. Many messaging apps strip them.
+- Embedded GPS telemetry extraction from video is not implemented. The app never guesses from current browser GPS unless the user explicitly selects that source.
+- EXIF capture time is converted to a database timestamp only when an explicit UTC offset exists; otherwise the raw time is kept in the minimal metadata summary.
+- Evidence access/download workflows, automatic retention/deletion, malware scanning and production object storage are future hardening tasks.

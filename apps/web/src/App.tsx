@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import AuthPanel, { type RoadSightSession } from "./components/AuthPanel";
 import DetectionPanel from "./components/DetectionPanel";
+import SightingHistoryPanel from "./components/SightingHistoryPanel";
 import {
   Activity, ArrowDownRight, ArrowUpRight, BellRing, CheckCircle2, ChevronRight, CircleAlert,
   Clock3, Cpu, Database, FileSearch, Gauge, Globe2, LocateFixed, MapPinned, Radar, RefreshCw,
@@ -20,8 +21,8 @@ const serviceMeta: Array<{ key: string; label: string; detail: string; icon: Luc
 ];
 const roadmap = [
   { number: "02", title: "Identity & permissions", text: "Secure sessions, four roles, organization scoping and guarded endpoints.", status: "COMPLETE" },
-  { number: "03", title: "Real detection pipeline", text: "YOLO checkpoint loading, authenticated image/video inference, upload limits and held-out evaluation.", status: "CURRENT" },
-  { number: "04", title: "GPS & incident ingestion", text: "Capture provenance, metadata and map-pin fallback; persist sightings.", status: "PLANNED" },
+  { number: "03", title: "Real detection pipeline", text: "YOLO checkpoint loading, authenticated image/video inference, upload limits and held-out evaluation.", status: "COMPLETE" },
+  { number: "04", title: "Location & evidence ingestion", text: "Explicit GPS provenance, supported media metadata and persisted sightings awaiting review.", status: "CURRENT" },
   { number: "05", title: "Duplicate matching", text: "Use PostGIS and evidence to connect sightings to canonical incidents.", status: "PLANNED" },
 ];
 function StateDot({ state }: { state: ServiceState }) { return <span className={`state-dot ${state}`} aria-hidden="true" />; }
@@ -91,7 +92,7 @@ export default function App() {
     setLocation(null);
     if (!("geolocation" in navigator)) {
       setLocationError(true);
-      setLocationMessage("This browser does not expose device geolocation. A future manual map-pin fallback will support devices without GPS.");
+      setLocationMessage("This browser does not expose device geolocation. Choose manual coordinates or save with an unknown location in the sighting form.");
       return;
     }
     setLocationBusy(true);
@@ -102,16 +103,16 @@ export default function App() {
         accuracy: position.coords.accuracy, capturedAt: new Date(position.timestamp).toISOString(),
       });
       setLocationBusy(false);
-      setLocationMessage("Location received locally. Module 01 does not upload or save these coordinates.");
+      setLocationMessage("This diagnostic sample stays in the browser. It is not sent unless you separately request location in the sighting form and save a sighting.");
     }, (error) => {
       setLocationBusy(false);
       setLocationError(true);
       const messages: Record<number, string> = {
         1: "Permission denied. Allow location access for localhost in browser settings, then retry.",
         2: "A location fix is unavailable. Check Windows Location Services or use a GPS-capable phone in a later mobile test.",
-        3: "Location request timed out. Try again or use the future manual map-pin fallback.",
+        3: "Location request timed out. Try again or choose manual coordinates in the sighting form.",
       };
-      setLocationMessage(messages[error.code] ?? "Could not read device location. Use the manual-pin fallback in a later module.");
+      setLocationMessage(messages[error.code] ?? "Could not read device location. Use manual coordinates or save with an unknown location in the sighting form.");
     }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
   };
 
@@ -130,9 +131,9 @@ export default function App() {
           <a className="nav-link" href="#roadmap"><Workflow size={17} /> Build roadmap</a>
         </nav>
         <div className="sidebar-bottom">
-          <div className="build-card"><div className="build-card-top"><span className="tiny-kicker">CURRENT BUILD</span><span className="module-chip">M03</span></div>
-            <div className="build-title">Detection pipeline</div><div className="build-copy">Secure media upload, YOLO inference and result review.</div>
-            <div className="progress-track"><div className="progress-fill" /></div><div className="progress-caption"><span>Module 03 of 08</span><span>37.5%</span></div>
+          <div className="build-card"><div className="build-card-top"><span className="tiny-kicker">CURRENT BUILD</span><span className="module-chip">M04</span></div>
+            <div className="build-title">Location & evidence</div><div className="build-copy">Capture provenance, persist submitted evidence, and keep sightings pending review.</div>
+            <div className="progress-track"><div className="progress-fill" /></div><div className="progress-caption"><span>Module 04 of 08</span><span>50%</span></div>
           </div>
           <div className="side-footer"><ShieldCheck size={14} /> Privacy-first by design</div>
         </div>
@@ -156,6 +157,7 @@ export default function App() {
 
         <AuthPanel onSessionChange={handleSessionChange} />
         <DetectionPanel accessToken={accessToken} />
+        <SightingHistoryPanel accessToken={accessToken} />
 
         <section className="metric-grid">
           <article className="metric-card"><div className="metric-heading"><span>Service health</span><span className="metric-icon blue"><Activity size={17} /></span></div><div className="metric-number">{serviceItems.filter((item) => item.state === "ok").length}<span> / 4</span></div><div className="metric-foot"><span className="mini-good"><ArrowUpRight size={13} /> Live checks</span><span>10 sec refresh</span></div></article>
@@ -196,7 +198,7 @@ export default function App() {
                 {locationError && <div className="error-help"><TriangleAlert size={14} /> {locationMessage}</div>}
               </div>
             </div>
-            <div className="location-policy"><BellRing size={15} /><div><strong>Important for uploaded media</strong><span>The uploader's current position is not necessarily where an older photo or video was recorded. Module 04 will prefer capture metadata, then request a map pin, and keep location provenance.</span></div></div>
+            <div className="location-policy"><BellRing size={15} /><div><strong>Important for uploaded media</strong><span>The uploader's current position is not necessarily where an older photo or video was recorded. Module 04 requires an explicit location choice and records how that location was supplied.</span></div></div>
           </article>
         </div>
 
@@ -212,13 +214,13 @@ export default function App() {
           </article>
 
           <article className="panel roadmap-panel" id="roadmap"><div className="panel-header"><div><div className="panel-title">Build roadmap</div><div className="panel-subtitle">One verifiable module at a time</div></div><FileSearch size={17} className="header-muted" /></div>
-            <div className="roadmap-list">{roadmap.map((item, index) => <div className="roadmap-item" key={item.number}>
-              <div className={`roadmap-number ${index === 0 ? "done" : index === 1 ? "next" : ""}`}>{item.number}</div>
-              <div className="roadmap-text"><div className="roadmap-title">{item.title}</div><p>{item.text}</p><span className={`roadmap-status ${index === 0 ? "done" : index === 1 ? "next" : ""}`}>{item.status}</span></div>
+            <div className="roadmap-list">{roadmap.map((item) => <div className="roadmap-item" key={item.number}>
+              <div className={`roadmap-number ${item.status === "COMPLETE" ? "done" : item.status === "CURRENT" ? "next" : ""}`}>{item.number}</div>
+              <div className="roadmap-text"><div className="roadmap-title">{item.title}</div><p>{item.text}</p><span className={`roadmap-status ${item.status === "COMPLETE" ? "done" : item.status === "CURRENT" ? "next" : ""}`}>{item.status}</span></div>
             </div>)}</div>
           </article>
         </aside></section>
-        <footer className="page-footer"><span>© RoadSight · Module 03 Detection Pipeline</span><span><ShieldCheck size={13} /> GPS sample stays in this browser · No coordinates persisted</span></footer>
+        <footer className="page-footer"><span>© RoadSight · Module 04 Location & Evidence</span><span><ShieldCheck size={13} /> GPS is read only on request; coordinates persist only when you save a sighting</span></footer>
       </main>
     </div>
   );

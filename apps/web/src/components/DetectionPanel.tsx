@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Activity, AlertTriangle, CheckCircle2, Cpu, FileVideo2, ImagePlus, LoaderCircle, ScanSearch, ShieldCheck, UploadCloud } from "lucide-react";
+import SightingCapturePanel from "./SightingCapturePanel";
 
 type MediaKind = "image" | "video";
 type Detection = {
@@ -12,6 +13,7 @@ type Detection = {
 };
 type ImageResult = {
   request_id: string;
+  sighting_receipt?: string;
   status: string;
   media_type: "image";
   filename: string;
@@ -35,6 +37,7 @@ type VideoFrame = {
 };
 type VideoResult = {
   request_id: string;
+  sighting_receipt?: string;
   status: string;
   media_type: "video";
   filename: string;
@@ -105,7 +108,7 @@ export default function DetectionPanel({ accessToken }: { accessToken: string | 
         throw new Error(detail ?? failure.message ?? failure.error ?? `Analysis failed with HTTP ${response.status}.`);
       }
       setResult(payload as ImageResult | VideoResult);
-      setNotice("Analysis complete. Uploaded media is processed for this request and is not saved as an incident in Module 03.");
+      setNotice("Analysis complete. Media remains temporary unless you explicitly choose “Save sighting and evidence” below.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not complete this analysis.");
     } finally {
@@ -122,7 +125,7 @@ export default function DetectionPanel({ accessToken }: { accessToken: string | 
         <div><div className="detection-kicker">MODULE 03 · LIVE INFERENCE</div><h2>Detect road hazards</h2>
           <p>Run the configured YOLO checkpoint on a photo or sampled video. Results are evidence for review, not an official incident or safety rating.</p></div>
       </div>
-      <div className="detection-size-note"><ShieldCheck size={14} /><span>Temporary processing<br />No incident saved</span></div>
+      <div className="detection-size-note"><ShieldCheck size={14} /><span>Analyze first<br />Save evidence explicitly</span></div>
     </div>
 
     {!accessToken && <div className="detection-signin"><ShieldCheck size={17} /><span><strong>Sign in required.</strong> Create a citizen account or sign in above to run a detection request.</span></div>}
@@ -176,6 +179,7 @@ export default function DetectionPanel({ accessToken }: { accessToken: string | 
           </div>}
           <div className="result-interpretation"><Activity size={14} /><span>{result.interpretation}</span></div>
           <div className="result-footnote">{result.note}</div>
+          {accessToken && file && <SightingCapturePanel accessToken={accessToken} file={file} result={result} />}
         </>}
       </div>
     </div>

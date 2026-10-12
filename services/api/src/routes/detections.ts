@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import { basename } from "node:path";
+import jwt from "jsonwebtoken";
 import type { Express, Request, RequestHandler, Response } from "express";
 import { rateLimit } from "express-rate-limit";
 import multer from "multer";
@@ -68,7 +70,82 @@ async function forwardToMl(req: Request, res: Response, config: DetectionRouteCo
     return;
   }
   const payload: unknown = await mlResponse.json().catch(() => ({ error: "invalid_ml_response", message: "The inference service returned invalid JSON." }));
-  res.status(mlResponse.status).json(payload);
+  if (!mlResponse.ok) {
+    res.status(mlResponse.status).json(payload);
+    return;
+  }
+
+  // Module 04: issue a short-lived signed receipt so a later save can be bound
+  // to this exact media digest and the server's inference response. The client
+  // cannot edit the signed detection summary or substitute different media.
+  const authenticatedUserId = req.authUser?.id;
+  if (!authenticatedUserId || typeof payload !== "object" || payload === null || Array.isArray(payload)) {
+    res.status(502).json({ error: "invalid_ml_response", message: "The inference service returned an incomplete response." });
+    return;
+  }
+  const result = payload as Record<string, unknown>;
+  const requestId = result.request_id;
+  const detectionCount = result.detection_count;
+  const maxConfidence = result.max_confidence;
+  const modelRaw = typeof result.model === "object" && result.model !== null ? result.model as Record<string, unknown> : {};
+  if (typeof requestId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId)
+    || typeof detectionCount !== "number" || !Number.isInteger(detectionCount) || detectionCount < 0
+    || !(maxConfidence === null || (typeof maxConfidence === "number" && Number.isFinite(maxConfidence) && maxConfidence >= 0 && maxConfidence <= 1))) {
+    res.status(502).json({ error: "invalid_ml_response", message: "The inference service returned an invalid detection summary." });
+    return;
+  }
+  const inputRaw = typeof result.input === "object" && result.input !== null ? result.input as Record<string, unknown> : {};
+  const inputSummary: Record<string, number> = {};
+  const allowedInputKeys = kind === "image"
+    ? ["width", "height", "size_bytes"]
+    : ["duration_seconds", "fps", "frame_count", "size_bytes"];
+  for (const key of allowedInputKeys) {
+    const value = inputRaw[key];
+    if (typeof value === "number" && Number.isFinite(value) && value >= 0) inputSummary[key] = value;
+  }
+  const byClassRaw = typeof result.by_class === "object" && result.by_class !== null && !Array.isArray(result.by_class)
+    ? result.by_class as Record<string, unknown> : {};
+  const byClass: Record<string, number> = {};
+  for (const [name, count] of Object.entries(byClassRaw).slice(0, 30)) {
+    if (typeof count === "number" && Number.isInteger(count) && count >= 0) byClass[name.slice(0, 80)] = count;
+  }
+  const samplingRaw = typeof result.sampling === "object" && result.sampling !== null ? result.sampling as Record<string, unknown> : {};
+  const sampling: Record<string, number> = {};
+  for (const key of ["configured_interval_seconds", "effective_interval_seconds", "sampled_frames", "max_frames"]) {
+    const value = samplingRaw[key];
+    if (typeof value === "number" && Number.isFinite(value) && value >= 0) sampling[key] = value;
+  }
+  const detectionSummary = {
+    requestId,
+    status: typeof result.status === "string" ? result.status.slice(0, 80) : "unknown",
+    detectionCount,
+    maxConfidence,
+    byClass,
+    confidenceThreshold: typeof result.confidence_threshold === "number" && Number.isFinite(result.confidence_threshold)
+      ? Math.max(0.05, Math.min(0.95, result.confidence_threshold)) : null,
+    model: {
+      checkpointName: typeof modelRaw.checkpoint_name === "string" ? modelRaw.checkpoint_name.slice(0, 180) : null,
+      task: typeof modelRaw.task === "string" ? modelRaw.task.slice(0, 40) : null,
+      device: typeof modelRaw.device === "string" ? modelRaw.device.slice(0, 40) : null,
+    },
+    input: inputSummary,
+    sampling,
+    // Full boxes and per-frame payloads remain in the immediate UI response; the
+    // persisted record keeps an intentionally compact, review-friendly summary.
+  };
+  const receipt = jwt.sign({
+    purpose: "roadsight_sighting_receipt",
+    sha256: createHash("sha256").update(file.buffer).digest("hex"),
+    mediaType: kind,
+    detectionSummary,
+  }, config.jwtSecret, {
+    algorithm: "HS256",
+    issuer: "roadsight-api",
+    audience: "roadsight-sighting",
+    subject: authenticatedUserId,
+    expiresIn: "30m",
+  });
+  res.status(mlResponse.status).json({ ...result, sighting_receipt: receipt });
 }
 
 export function registerDetectionRoutes(app: Express, pool: Pool, config: DetectionRouteConfig): void {
