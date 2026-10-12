@@ -1,38 +1,42 @@
-# Module 04 overlay manifest
+# RoadSight Module 05 overlay manifest
 
-Copy the **contents** of this folder into the existing `D:\RoadSight` project root. This is a patch/overlay, not a standalone app. Read this file before accepting file replacement prompts.
+Copy the **contents** of `roadsight-module-05-overlay` into the existing `D:\RoadSight` project root. This is an additive patch/overlay, not a separate app.
 
 ## New files
 
-- `services/api/src/routes/sightings.ts` — authenticated sighting save/history/detail endpoints, signed-receipt and SHA-256 validation, local evidence persistence, allowlisted EXIF extraction and audit event.
-- `services/api/src/domain/sighting-location.ts` — explicit location-selection policy and coordinate/time validation.
-- `services/api/migrations/003_sighting_evidence.sql` — additive sightings metadata/provenance columns and indexes; permits an explicitly unknown location without fabricated coordinates.
-- `services/api/tests/sighting-location.test.ts` — unit tests for location selection, bad coordinates, stale/missing timestamps, and no silent fallback.
-- `apps/web/src/components/SightingCapturePanel.tsx` — opt-in location selection and save flow for the exact media just analyzed.
-- `apps/web/src/components/SightingHistoryPanel.tsx` — saved sightings/history UI.
-- `scripts/verify-module-04.ps1` — API, auth boundary, migration and metadata checks.
-- `scripts/verify-yolov12-container.ps1` — inspect the currently running ML container and optionally run direct inference on a user-supplied image and short video.
-- `data/evidence/README.md` — local evidence storage notes.
+- `services/api/migrations/004_canonical_incident_matching.sql` — adds sighting match disposition/details and matching metadata on canonical incidents; safely expands severity to include `unknown` for new automatic candidates.
+- `services/api/src/domain/incident-matching.ts` — deterministic, conservative scoring and ambiguity policy independent of database code.
+- `services/api/src/domain/match-persisted-sighting.ts` — PostGIS-backed candidate lookup and transactional match/create-candidate path.
+- `services/api/src/routes/incidents.ts` — authenticated canonical incident list/detail endpoints and platform-admin reconciliation for existing unmatched sightings.
+- `services/api/tests/incident-matching.test.ts` — unit tests for unknown location, no detections, exact hashes, spatial/time/class overlap, stale evidence and ambiguity.
+- `apps/web/src/components/IncidentBoardPanel.tsx` — authenticated canonical candidate list.
+- `scripts/verify-module-05.ps1` — health/auth/migration/database-column smoke checks.
+- `scripts/update-module-05-meta.ps1` — narrow, backed-up Module 05 metadata edits inside the existing API index without replacing its user-specific fixes.
 
 ## Replaced files
 
-- `services/api/src/routes/detections.ts` — keeps the existing authenticated/rate-limited image/video proxy and adds a 30-minute signed receipt to successful detection responses; binds receipt to media hash and account.
-- `services/api/src/index.ts` — registers the new routes, advertises Module 04 and returns expected location-input errors without converting them into generic HTTP 500 errors.
-- `services/api/package.json` — adds `exifr` and a Node test-runner script.
-- `services/api/Dockerfile` — copies the location unit tests into the existing API image.
-- `docker-compose.yml` — adds the local evidence bind mount and storage-path setting for the API; retains existing database/Redis/ML ports and service topology.
-- `apps/web/src/components/DetectionPanel.tsx` — exposes the save form beneath completed results without replacing image/video detection behavior.
-- `apps/web/src/App.tsx` — adds saved-sighting history below the detection panel.
-- `apps/web/src/styles.css` — adds Module 04 styling while preserving existing Module 03 styles.
-- `.env.example`, `.gitignore`, `README.md`, `MODULES.md`, `TESTING.md`, `CHANGELOG.md`.
+- `services/api/src/routes/sightings.ts` — invokes matching within the existing sighting/evidence transaction, registers the incident routes without overwriting `index.ts`, returns match disposition and canonical incident ID, and expands sighting list/detail fields.
+- `apps/web/src/App.tsx` — adds the incident board, updates module/roadmap copy and preserves auth/detection/history components.
+- `apps/web/src/components/SightingHistoryPanel.tsx` — shows match status and linked incident ID in the user's submitted-evidence history.
+- `apps/web/src/styles.css` — adds Module 05 board and match-status styling.
+- `README.md`, `TESTING.md`, `MODULES.md`, `CHANGELOG.md`.
 
 ## Explicitly preserved
 
-- **Not included and not replaced:** `services/ml-service/Dockerfile`, `services/ml-service/requirements.txt`, `services/ml-service/app/main.py`, `services/ml-service/app/inference.py`, `services/ml-service/models/best.pt`.
-- Keep the local YOLOv12 compatibility edits you described. Do not reapply an older Module 03 archive after this overlay.
-- Keep `.env` (including `JWT_ACCESS_SECRET`, DB settings and your chosen YOLO settings) and the existing PostgreSQL volume.
-- No `docker compose down -v`, database reset, or model-weight modification is required.
+- `services/ml-service/Dockerfile`, `services/ml-service/requirements.txt`, `services/ml-service/app/main.py`, `services/ml-service/app/inference.py`, `services/ml-service/models/best.pt`.
+- `services/api/src/index.ts` — deliberately not replaced so the user’s corrected `ioredis` import and typed retry callback are preserved. Run the metadata script to update only the module strings/features.
+- `services/api/package.json` and lock/dependency state — Module 05 adds no npm dependency.
+- `.env`, YOLOv12 compatibility work, PostgreSQL data and the `postgres_data` Docker volume.
+- Module 02 authentication/session code, Module 03 detection code, Module 04 location/provenance/evidence handling except the new matching call after a successful insert.
 
 ## Database behavior
 
-The existing migration runner applies `003_sighting_evidence.sql` once and checks its checksum. Do not edit this migration after it has been applied; future schema changes should use a new numbered migration. Existing sightings remain in place. New rows still use `incident_id = NULL` and `review_status = 'pending'`; Module 04 does not perform Module 05 duplicate matching.
+- The existing checksummed migration runner applies `004_canonical_incident_matching.sql` once at API startup. Do not edit an already-applied migration; add a new numbered migration for later changes.
+- Existing sightings keep their rows and `evidence_uri` values. Existing rows start with `match_status='unmatched'` and can be processed in batches by a platform admin using `POST /api/v1/incidents/reconcile-unmatched`.
+- New sightings with positive detections and known coordinates are conservatively linked to an existing eligible incident or create a `candidate` incident with `severity='unknown'`. Sightings without coordinates remain unlinked; zero-detection results do not create incidents.
+- Automatic matches do not change `review_status='pending'`, verify authenticity, set official severity or transition work orders.
+- No database reset, volume removal or ML-container rebuild is required.
+
+## Matching limitation
+
+This version uses PostGIS distance, observation-time windows, detector-class overlap and exact byte-level SHA-256 matches. It **does not compute perceptual image hashes or embeddings**. Match scores are heuristic scores, not calibrated probabilities. Ambiguous top candidates remain unlinked with `match_status='needs_review'` rather than being silently merged.

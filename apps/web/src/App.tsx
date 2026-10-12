@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import AuthPanel, { type RoadSightSession } from "./components/AuthPanel";
 import DetectionPanel from "./components/DetectionPanel";
 import SightingHistoryPanel from "./components/SightingHistoryPanel";
+import IncidentBoardPanel from "./components/IncidentBoardPanel";
 import {
   Activity, ArrowDownRight, ArrowUpRight, BellRing, CheckCircle2, ChevronRight, CircleAlert,
   Clock3, Cpu, Database, FileSearch, Gauge, Globe2, LocateFixed, MapPinned, Radar, RefreshCw,
@@ -22,8 +23,8 @@ const serviceMeta: Array<{ key: string; label: string; detail: string; icon: Luc
 const roadmap = [
   { number: "02", title: "Identity & permissions", text: "Secure sessions, four roles, organization scoping and guarded endpoints.", status: "COMPLETE" },
   { number: "03", title: "Real detection pipeline", text: "YOLO checkpoint loading, authenticated image/video inference, upload limits and held-out evaluation.", status: "COMPLETE" },
-  { number: "04", title: "Location & evidence ingestion", text: "Explicit GPS provenance, supported media metadata and persisted sightings awaiting review.", status: "CURRENT" },
-  { number: "05", title: "Duplicate matching", text: "Use PostGIS and evidence to connect sightings to canonical incidents.", status: "PLANNED" },
+  { number: "04", title: "Location & evidence ingestion", text: "Explicit GPS provenance, supported media metadata and persisted sightings awaiting review.", status: "COMPLETE" },
+  { number: "05", title: "Duplicate matching", text: "Conservatively link nearby repeated evidence to canonical incident candidates; ambiguous matches stay unlinked for review.", status: "CURRENT" },
 ];
 function StateDot({ state }: { state: ServiceState }) { return <span className={`state-dot ${state}`} aria-hidden="true" />; }
 function statusFor(value?: ServiceHealth): ServiceState {
@@ -126,14 +127,15 @@ export default function App() {
         <nav className="nav-list" aria-label="Main navigation">
           <a className="nav-link active" href="#overview"><Gauge size={17} /> Overview <span className="nav-indicator" /></a>
           <a className="nav-link" href="#detection"><Cpu size={17} /> Detection</a>
+          <a className="nav-link" href="#incidents"><MapPinned size={17} /> Incidents</a>
           <a className="nav-link" href="#services"><Server size={17} /> Services</a>
           <a className="nav-link" href="#location"><MapPinned size={17} /> GPS diagnostics</a>
           <a className="nav-link" href="#roadmap"><Workflow size={17} /> Build roadmap</a>
         </nav>
         <div className="sidebar-bottom">
-          <div className="build-card"><div className="build-card-top"><span className="tiny-kicker">CURRENT BUILD</span><span className="module-chip">M04</span></div>
-            <div className="build-title">Location & evidence</div><div className="build-copy">Capture provenance, persist submitted evidence, and keep sightings pending review.</div>
-            <div className="progress-track"><div className="progress-fill" /></div><div className="progress-caption"><span>Module 04 of 08</span><span>50%</span></div>
+          <div className="build-card"><div className="build-card-top"><span className="tiny-kicker">CURRENT BUILD</span><span className="module-chip">M05</span></div>
+            <div className="build-title">Duplicate matching</div><div className="build-copy">Connect repeat sightings to canonical incident candidates while keeping uncertain matches for human review.</div>
+            <div className="progress-track"><div className="progress-fill" /></div><div className="progress-caption"><span>Module 05 of 08</span><span>62.5%</span></div>
           </div>
           <div className="side-footer"><ShieldCheck size={14} /> Privacy-first by design</div>
         </div>
@@ -147,9 +149,9 @@ export default function App() {
           </div>
         </header>
 
-        <section className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-line" /> MODULE 03 · YOLO DETECTION PIPELINE</div>
+        <section className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-line" /> MODULE 05 · DUPLICATE MATCHING</div>
           <h1>Road intelligence,<br /><span>built to make an impact.</span></h1>
-          <p className="welcome-copy">Upload a road photo or short clip for model-backed detection. Sign in to analyze media; detections are not saved as official incidents yet.</p>
+          <p className="welcome-copy">Analyze road media, save location-aware sightings, and let PostGIS plus evidence signals group likely duplicates into canonical incident candidates. Automatic matches remain unverified, with severity unknown until human review.</p>
         </div>
         <div className={`overall-card ${healthState}`}><div className="overall-icon">{healthState === "ok" ? <CheckCircle2 size={20} /> : healthState === "error" ? <CircleAlert size={20} /> : <Activity size={20} />}</div>
           <div><div className="overall-label">SYSTEM HEALTH</div><div className="overall-status">{healthState === "ok" ? "Core services online" : healthState === "error" ? "Needs attention" : "Checking services"}</div><div className="overall-time">{formatAge(lastCheck)}</div></div>
@@ -158,6 +160,7 @@ export default function App() {
         <AuthPanel onSessionChange={handleSessionChange} />
         <DetectionPanel accessToken={accessToken} />
         <SightingHistoryPanel accessToken={accessToken} />
+        <IncidentBoardPanel accessToken={accessToken} />
 
         <section className="metric-grid">
           <article className="metric-card"><div className="metric-heading"><span>Service health</span><span className="metric-icon blue"><Activity size={17} /></span></div><div className="metric-number">{serviceItems.filter((item) => item.state === "ok").length}<span> / 4</span></div><div className="metric-foot"><span className="mini-good"><ArrowUpRight size={13} /> Live checks</span><span>10 sec refresh</span></div></article>
@@ -184,7 +187,7 @@ export default function App() {
             <div className="panel-bottom"><span><Wifi size={14} /> Health endpoint polling enabled</span><span>{formatAge(lastCheck)}</span></div>
           </article>
 
-          <article className="panel location-panel" id="location"><div className="panel-header"><div><div className="panel-title">Device location diagnostics</div><div className="panel-subtitle">Test location permission before capture is implemented</div></div><span className="privacy-tag"><ShieldCheck size={13} /> LOCAL ONLY</span></div>
+          <article className="panel location-panel" id="location"><div className="panel-header"><div><div className="panel-title">Device location diagnostics</div><div className="panel-subtitle">Optional browser location diagnostic for sighting capture</div></div><span className="privacy-tag"><ShieldCheck size={13} /> LOCAL ONLY</span></div>
             <div className="location-inner"><div className="location-visual"><div className="radar-ring ring-one" /><div className="radar-ring ring-two" /><div className="radar-ring ring-three" /><div className="radar-center"><LocateFixed size={25} /></div><span className="radar-cross cross-x" /><span className="radar-cross cross-y" /></div>
               <div className="location-details"><div className="location-heading">{location ? "Device position acquired" : "Location is not being tracked"}</div><p>{locationMessage}</p>
                 {location && <div className="coords-grid">
@@ -220,7 +223,7 @@ export default function App() {
             </div>)}</div>
           </article>
         </aside></section>
-        <footer className="page-footer"><span>© RoadSight · Module 04 Location & Evidence</span><span><ShieldCheck size={13} /> GPS is read only on request; coordinates persist only when you save a sighting</span></footer>
+        <footer className="page-footer"><span>© RoadSight · Module 05 Duplicate Matching</span><span><ShieldCheck size={13} /> GPS is read only on request; coordinates persist only when you save a sighting</span></footer>
       </main>
     </div>
   );

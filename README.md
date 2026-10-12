@@ -1,82 +1,91 @@
-# RoadSight Module 04 — Location, Metadata & Persistent Sightings
+# RoadSight Module 05 — Duplicate Matching & Canonical Incidents
 
-This is an **overlay upgrade** for the existing RoadSight project. It is not a separate project and does not include model weights. Copy the contents of `roadsight-module-04-overlay` into the permanent `D:\RoadSight` root.
+This is an **overlay upgrade** for the existing `D:\RoadSight` project. It is not a standalone application. It extends the passing Module 03 detection + Module 04 location/evidence workflow and deliberately avoids the YOLOv12 runtime files.
 
-## First: YOLOv12 compatibility checkpoint
+## Before merge — preserve the local fixes
 
-Do not assume the checkpoint compatibility issue is solved just because the edited Dockerfile contains a clone command. The previously delivered Module 03 ZIP still contains `ultralytics==8.4.174`; the Dockerfile supplied after troubleshooting is a different local setup that clones the authors' YOLOv12 repository. I cannot see the live Docker container running on your PC, so Module 04 includes `scripts/verify-yolov12-container.ps1` to inspect the implementation actually imported by the running container, load the exact `best.pt`, and optionally run direct image/video inference.
+You reported that Module 03/04 basic verification, API tests and typechecking pass, and that you fixed an `ioredis` import/type issue and corrected Module 04's database-backed migration verification. This overlay deliberately does **not** replace `services/api/src/index.ts`, `services/api/package.json`, the Module 04 verifier, or any ML-service file. The new incident routes are registered from the existing sighting-route registration so the `index.ts` fixes remain untouched. A small optional script updates only module labels/features in `index.ts` and writes a backup first.
 
-The official YOLOv12 repository documents using its own clone and editable install rather than the unrelated PyPI implementation: <https://github.com/sunsmarterjie/yolov12>. This overlay intentionally **does not replace or change** `services/ml-service/Dockerfile`, `services/ml-service/requirements.txt`, `services/ml-service/app/inference.py`, or `services/ml-service/app/main.py`. Keep the custom compatibility work you have already made. Do not modify `best.pt`, synthesize a `qkv` layer, or blindly update package versions.
+**Do not overwrite or rebuild these files for Module 05:**
 
-Run the compatibility preflight before treating the detector as healthy:
+- `services/ml-service/Dockerfile`
+- `services/ml-service/requirements.txt`
+- `services/ml-service/app/main.py` and `app/inference.py`
+- `services/ml-service/models/best.pt`
+- `services/api/src/index.ts` (preserve your corrected ioredis import and typed callback)
+- `services/api/package.json` (Module 05 adds no npm dependency)
+- `.env`, `data/evidence/`, and your PostgreSQL `postgres_data` volume
 
-```powershell
-cd D:\RoadSight
-.\scripts\verify-yolov12-container.ps1
-```
-
-The script will fail when the current container cannot import the expected implementation or the model is not loaded as a detection model. A successful `/model/info` response with `model_loaded: true` proves the current container loaded that checkpoint; the optional direct inference smoke tests provide stronger image/video checks. Then repeat the normal Module 03 dashboard test.
+Keep the official YOLOv12 clone-based setup you have already verified. Do not copy files from older Module 03 ZIPs on top of your local code.
 
 ## Merge and run
 
-1. Keep your current stack and `.env` as they are. Extract this ZIP and copy the contents of `roadsight-module-04-overlay` into `D:\RoadSight`, allowing listed overlay files to be overwritten. Do not copy over the ML service files from an older Module 03 archive.
-2. **Do not rebuild the ML service as part of this module.** Your current YOLOv12 Dockerfile clones a floating repository HEAD (`--depth 1` without a pinned commit). A blanket `docker compose up --build` could rebuild the compatibility-sensitive detector from a different upstream revision. Module 04 only needs the API and web images rebuilt; this leaves the current ML image/checkpoint runtime alone.
-3. Create the evidence directory and rebuild only the changed application services:
+1. Download `roadsight-module-05-upgrade.zip` and extract it to a temporary folder.
+2. Copy the contents of `roadsight-module-05-overlay` into the existing `D:\RoadSight` folder, allowing the overlay's listed files to be overwritten. Check `PATCH_MANIFEST.md` first.
+3. In PowerShell, run:
 
 ```powershell
 cd D:\RoadSight
-New-Item -ItemType Directory -Force .\data\evidence | Out-Null
 docker compose config --quiet
+.\scripts\update-module-05-meta.ps1
 docker compose build api web
 docker compose up -d
 docker compose ps
 ```
 
-The API adds `exifr` as a Node dependency. Rebuilding the API installs it. The additive SQL migration `003_sighting_evidence.sql` runs through the existing migration runner; no database reset is required. **Never run `docker compose down -v` for this upgrade**: `-v` removes the PostgreSQL volume and can delete your existing database data.
+The metadata script is optional for functionality but keeps `/`, `/api/v1/health/*` and `/api/v1/meta` labels current. It narrowly edits module strings/features in the existing index and preserves your import/type fixes; it creates a backup under `%TEMP%` before writing.
 
-4. Verify the actual YOLO container, migration and auth boundary:
+The existing migration runner applies the additive `004_canonical_incident_matching.sql` migration at API startup. No database reset or new npm dependency is required. Rebuild **only** `api` and `web`; do not run `docker compose up --build` because that might rebuild the compatibility-sensitive YOLOv12 image from a floating upstream branch. **Never run `docker compose down -v`**; it can delete the PostgreSQL data volume.
+
+If a Docker/npm download times out, inspect the actual failed service and retry the API/web build. Because `package.json` is unchanged, Docker should reuse the dependency layer when available:
 
 ```powershell
+docker compose logs --tail=120 api
+docker compose build --progress=plain api web
+docker compose up -d
+```
+
+Do not change package versions to fix a network timeout, and do not rebuild `ml-service` as a workaround.
+
+## Verification
+
+```powershell
+cd D:\RoadSight
 .\scripts\verify-yolov12-container.ps1
 .\scripts\verify-module-03.ps1
 .\scripts\verify-module-04.ps1
-```
-
-Run the tests inside the API container:
-
-```powershell
+.\scripts\verify-module-05.ps1
 docker compose exec -T api npm test
 docker compose exec -T api npm run typecheck
 ```
 
-Open <http://localhost:5173>, sign in, run an image detection and a short video detection, and save a sighting from the results panel. After saving, refresh the page and confirm the record appears under **Your submitted evidence**.
+The Module 05 verification script queries `schema_migrations` and `information_schema` **directly in PostgreSQL**; it does not infer migration status from startup logs. It also verifies that the canonical incident catalogue requires authentication. Run image/video detection after the rebuild as a regression test.
 
-## What this module adds
+## Matching behavior
 
-- Explicit location selection: image EXIF GPS, current browser GPS, manually entered coordinates, or unknown location.
-- The application never silently substitutes the uploader's current location for an older photo or video.
-- Browser GPS stores reported accuracy and the timestamp returned by the browser, and is labelled client-reported rather than hardware-attested.
-- Image EXIF parsing extracts only a narrow allowlist: coordinates, positioning error, capture-time value and offset. Full EXIF, user comments, maker notes and camera serial numbers are not persisted.
-- EXIF capture times are normalized into a timestamp only when an explicit UTC offset is present. When the offset is missing, the raw time is retained in the minimal metadata summary and no potentially misleading normalized timestamp is written.
-- Video technical metadata (duration, FPS, frame count and sampled-frame count) is copied from the signed Module 03 inference result. **Embedded video GPS track parsing is not implemented**; video location must be chosen as current device GPS, manual coordinates, or unknown.
-- A short-lived signed receipt binds the save action to the exact media SHA-256 digest and the server's Module 03 detection summary. The upload is rejected if a different file is sent or the receipt has expired.
-- The uploaded media is stored on the local filesystem under generated UUID filenames, in `data/evidence/sightings/`, mounted into the API container. The database stores `local://sightings/<filename>`, SHA-256, detection summary, metadata summary, location, provenance and `pending` review status.
-- `GET /api/v1/sightings` and `GET /api/v1/sightings/:id` return only the current user's sightings; platform administrators can list all. Other roles do not gain cross-user visibility in this module.
-- Sightings with unknown location are accepted with null coordinates and explicit follow-up provenance. A sighting is not a canonical incident; Module 05 performs duplicate/spatial matching.
+When a user saves a Module 04 sighting, the exact same signed-media/evidence flow still runs. Matching occurs in the same database transaction as the sighting write:
 
-## Endpoints
+- **Known location plus positive detections:** PostGIS retrieves nearby incident candidates. The matcher evaluates distance, observation-time gap, detector-class overlap and exact byte-identical media SHA-256 evidence.
+- **Strong single match:** Link the sighting to that canonical incident with `match_status='matched'`.
+- **No eligible match:** Create a `road_incidents` row in `status='candidate'`, with `severity='unknown'`, then link the sighting with `match_status='created_candidate'`.
+- **Ambiguous candidates:** Leave the sighting unlinked and set `match_status='needs_review'`; the system does not pick a similarly scored candidate arbitrarily.
+- **Unknown location:** Keep the sighting unlinked with `match_status='location_required'`.
+- **Zero detections:** Do not create an incident; set `match_status='not_candidate'`.
 
-- `POST /api/v1/detections/image` and `/video`: still the Module 03 authenticated detection endpoints; successful responses now also contain a 30-minute `sighting_receipt`.
-- `POST /api/v1/sightings/image` and `POST /api/v1/sightings/video`: authenticated multipart save (`file`, `receipt`, `locationMode`, `consentToStoreMedia`; device/manual modes also require coordinates; device mode requires accuracy and GPS observation timestamp).
-- `GET /api/v1/sightings?limit=20&offset=0`: authenticated, user-scoped history.
-- `GET /api/v1/sightings/:id`: authenticated, user-scoped detail.
+Every saved sighting remains `review_status='pending'`. Automated matching does not establish authenticity, assign official severity, verify an incident, or change a repair/work-order status. Existing Module 04 sightings receive the migration's default `match_status='unmatched'`; a platform admin may process them deliberately in batches with the reconciliation endpoint.
 
-Supported location mode values are `exif`, `device_gps`, `manual_pin`, and `unknown`.
+## Endpoints added
 
-## Persistence and privacy notes
+- `GET /api/v1/incidents?limit=20&offset=0` — authenticated canonical incident catalogue. Optional `lat`, `lon`, and `radiusM` provide a nearby search (radius 10–5000 m).
+- `GET /api/v1/incidents/:id` — authenticated detail with non-sensitive summaries of linked sightings.
+- `POST /api/v1/incidents/reconcile-unmatched` — platform-admin-only reconciliation of up to 100 historical unmatched sightings. JSON body: `{ "limit": 50 }`.
 
-- Database changes are additive; Module 01 data and the existing PostgreSQL Docker volume remain intact.
-- Evidence files are separate from PostgreSQL. Back up both the database and `data/evidence/`.
-- Deleting a database row does not automatically delete its evidence file, and deleting the evidence folder can break evidence references. Avoid manual deletion unless intentional.
-- This is local-development storage, not production object storage. Before public deployment, add retention rules, malware/file scanning, private authenticated evidence download, backup and deletion workflows, and audit/privacy policy review.
-- A stored location or model prediction is not proof of authenticity or official severity. Every Module 04 sighting starts as `pending`.
+The existing `GET /api/v1/sightings` and `GET /api/v1/sightings/:id` now include `incident_id`, `match_status`, `match_reason`, `matching_confidence`, and `match_details`. The dashboard adds the **Road-hazard candidates** board and the matching disposition to **Your submitted evidence**.
+
+## Matching limits — explicit, not hidden
+
+This release implements **spatial/time matching plus exact-file fingerprint and detector-class overlap**, not perceptual image similarity. SHA-256 matches byte-identical files; it will not recognize resized, recompressed or cropped copies. A match score is a heuristic score, not a calibrated probability. Perceptual hashes/embeddings and road-segment matching are future improvements. Unknown severity is intentional: detector confidence/box size is not enough to assign official hazard severity.
+
+## Data and privacy
+
+The migration is additive. Evidence files remain in `data/evidence/sightings/`; back up that directory and PostgreSQL separately. Public authenticated incident queries expose hazard/candidate fields and counts, not the evidence file path or the reporter's account ID. Sightings history remains user-scoped (platform admins may list all). Authority workflows for resolving ambiguous matches are planned for Module 06.

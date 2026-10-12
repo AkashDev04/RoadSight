@@ -15,6 +15,10 @@ type Sighting = {
   detector_confidence: number | string | null;
   detection_summary: { detectionCount?: number; byClass?: Record<string, number>; model?: { checkpointName?: string | null } };
   review_status: string;
+  incident_id: string | null;
+  match_status?: string;
+  match_reason?: string | null;
+  matching_confidence?: number | string | null;
   created_at: string;
 };
 type ApiFailure = { error?: string; message?: string; detail?: { message?: string } | string };
@@ -60,7 +64,7 @@ export default function SightingHistoryPanel({ accessToken }: { accessToken: str
 
   return <section className="sighting-history-panel" id="sightings">
     <div className="sighting-history-header">
-      <div><div className="sighting-kicker">MODULE 04 · PERSISTED SIGHTINGS</div><h2>Your submitted evidence</h2><p>Saved sightings survive a page refresh. They remain pending review and have not yet been merged into canonical road incidents.</p></div>
+      <div><div className="sighting-kicker">MODULE 05 · SIGHTINGS & MATCHING</div><h2>Your submitted evidence</h2><p>Saved sightings survive refresh. Matching may link them to a canonical candidate, but authenticity and severity still require human review.</p></div>
       <button className="sighting-history-refresh" type="button" onClick={() => void load()} disabled={busy || !accessToken}><RefreshCw size={14} className={busy ? "spin" : ""} /> Refresh</button>
     </div>
     {!accessToken && <div className="sighting-history-empty"><ShieldCheck size={18} /><span>Sign in to view sightings associated with your account.</span></div>}
@@ -75,6 +79,7 @@ export default function SightingHistoryPanel({ accessToken }: { accessToken: str
           <div className="sighting-history-meta"><span><Clock3 size={12} /> Submitted {describeTime(item.created_at)}</span><span>{formatSize(item.media_size_bytes)}</span></div>
           <div className="sighting-history-location"><LocateFixed size={13} /> {item.latitude !== null && item.longitude !== null ? `${Number(item.latitude).toFixed(6)}, ${Number(item.longitude).toFixed(6)} · ${item.location_source}${item.location_accuracy_m !== null ? ` · ±${Math.round(Number(item.location_accuracy_m))} m` : ""}` : "Location unknown · follow-up required"}</div>
           <div className="sighting-history-meta"><span>{item.detection_summary?.detectionCount ?? 0} detections</span>{item.detector_confidence !== null && <span>Max confidence {Math.round(Number(item.detector_confidence) * 100)}%</span>}{classSummary && <span>{classSummary}</span>}</div>
+          <div className="sighting-match-line"><span className={`sighting-match-status ${item.match_status ?? "unmatched"}`}>{(item.match_status ?? "unmatched").replaceAll("_", " ")}</span>{item.incident_id && <span>Canonical incident {item.incident_id.slice(0, 8).toUpperCase()}</span>}{item.matching_confidence !== null && item.matching_confidence !== undefined && <span>Match score {Math.round(Number(item.matching_confidence) * 100)}%</span>}</div>
           {item.media_captured_at && <div className="sighting-history-meta"><span>Capture time: {describeTime(item.media_captured_at)}</span></div>}
           <div className="sighting-id">ID {item.id}</div>
         </div>

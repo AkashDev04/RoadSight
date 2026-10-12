@@ -9,6 +9,8 @@ import multer from "multer";
 import type { Pool } from "pg";
 import { authenticate } from "../auth/middleware.js";
 import { LocationInputError, selectSightingLocation, type ExifGps } from "../domain/sighting-location.js";
+import { matchPersistedSighting } from "../domain/match-persisted-sighting.js";
+import { registerIncidentRoutes } from "./incidents.js";
 
 type AsyncRoute = (req: Request, res: Response) => Promise<unknown>;
 const asyncRoute = (handler: AsyncRoute): RequestHandler => (req, res, next) => {
@@ -281,7 +283,8 @@ export function registerSightingRoutes(app: Express, pool: Pool, config: { jwtSe
       `SELECT id, observed_at, media_captured_at, media_capture_time_source, latitude, longitude,
               location_accuracy_m, location_source, location_observed_at, location_provenance,
               media_kind, media_mime_type, media_size_bytes, media_original_filename, media_metadata,
-              detector_confidence, detection_request_id, detection_summary, review_status, created_at
+              detector_confidence, detection_request_id, detection_summary, incident_id,
+              match_status, match_reason, matching_confidence, match_details, review_status, created_at
        FROM sightings
        WHERE ($1::boolean = TRUE OR created_by = $2)
        ORDER BY created_at DESC
@@ -392,9 +395,33 @@ export function registerSightingRoutes(app: Express, pool: Pool, config: { jwtSe
          FROM app_users WHERE id = $1`,
         [req.authUser!.id, sightingId, JSON.stringify({ locationSource: location.source, mediaKind, contentSha256: digest, detectionRequestId: detectionSummary.requestId })],
       );
+      const matching = await matchPersistedSighting(client, sightingId);
+      await client.query(
+        `INSERT INTO audit_events (actor_id, organization_id, entity_type, entity_id, action, details)
+         SELECT $1, organization_id, 'sighting', $2, 'sighting.matching.completed', $3::jsonb
+         FROM app_users WHERE id = $1`,
+        [req.authUser!.id, sightingId, JSON.stringify({ disposition: matching.kind, reason: matching.reason, incidentId: matching.incidentId, confidence: matching.confidence })],
+      );
+      if (matching.kind === "create_candidate" && matching.incidentId) {
+        await client.query(
+          `INSERT INTO audit_events (actor_id, organization_id, entity_type, entity_id, action, details)
+           SELECT $1, organization_id, 'road_incident', $2, 'incident.candidate_created', $3::jsonb
+           FROM app_users WHERE id = $1`,
+          [req.authUser!.id, matching.incidentId, JSON.stringify({ sourceSightingId: sightingId, reason: matching.reason })],
+        );
+      }
+      const saved = await client.query(
+        `SELECT id, incident_id, observed_at, media_captured_at, latitude, longitude,
+                location_accuracy_m, location_source, location_observed_at, location_provenance,
+                media_kind, media_mime_type, media_size_bytes, media_original_filename, media_metadata,
+                detector_confidence, detection_request_id, detection_summary, match_status,
+                match_reason, matching_confidence, match_details, evidence_uri, review_status, created_at
+         FROM sightings WHERE id = $1`, [sightingId],
+      );
       await client.query("COMMIT");
       res.status(201).json({
-        sighting: insert.rows[0],
+        sighting: saved.rows[0],
+        matching,
         metadata: {
           embeddedExifGpsPresent: Boolean(metadata.gps),
           captureTimeRaw: metadata.mediaMetadata.captureTimeRaw ?? null,
@@ -402,9 +429,15 @@ export function registerSightingRoutes(app: Express, pool: Pool, config: { jwtSe
           locationSource: location.source,
           requiresReview: true,
         },
-        message: location.source === "unknown"
-          ? "Sighting saved without coordinates. It is marked for follow-up and must be geolocated or reviewed."
-          : "Sighting and evidence saved. It is pending review and has not been matched to a canonical incident.",
+        message: matching.kind === "match"
+          ? "Sighting saved and linked to an existing canonical incident. The sighting remains pending human review."
+          : matching.kind === "create_candidate"
+            ? "Sighting saved and associated with a new canonical incident candidate. Severity remains unknown pending human review."
+            : matching.kind === "needs_review"
+              ? "Sighting saved. Multiple possible incidents were found, so no automatic merge was made; review is required."
+              : matching.kind === "location_required"
+                ? "Sighting saved without coordinates. It is marked for follow-up and was not assigned to a canonical incident."
+                : "Sighting saved, but no positive detection was available to create a canonical road-hazard candidate.",
       });
     } catch (error) {
       await client.query("ROLLBACK").catch(() => undefined);
@@ -426,7 +459,8 @@ export function registerSightingRoutes(app: Express, pool: Pool, config: { jwtSe
       `SELECT id, observed_at, media_captured_at, media_capture_time_source, latitude, longitude,
               location_accuracy_m, location_source, location_observed_at, location_provenance,
               media_kind, media_mime_type, media_size_bytes, media_original_filename, media_metadata,
-              detector_confidence, detection_request_id, detection_summary, review_status, created_at
+              detector_confidence, detection_request_id, detection_summary, incident_id,
+              match_status, match_reason, matching_confidence, match_details, review_status, created_at
        FROM sightings WHERE id = $1 AND ($2::boolean = TRUE OR created_by = $3)`,
       [req.params.id, user.role === "platform_admin", user.id],
     );
@@ -436,4 +470,8 @@ export function registerSightingRoutes(app: Express, pool: Pool, config: { jwtSe
     }
     res.json({ sighting: result.rows[0] });
   }));
+
+  // Register related incident-catalogue routes here to avoid replacing the user's
+  // existing index.ts (which may contain environment-specific ioredis/type fixes).
+  registerIncidentRoutes(app, pool, config.jwtSecret);
 }
