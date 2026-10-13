@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param()
 $ErrorActionPreference = "Stop"
 
@@ -30,10 +30,9 @@ if ($imagePath) {
   $containerName = "roadsight-module3-image" + [System.IO.Path]::GetExtension($imagePath).ToLowerInvariant()
   & docker compose cp $imagePath "ml-service:/tmp/$containerName"
   if ($LASTEXITCODE -ne 0) { throw "Could not copy the smoke-test image to the ML container." }
-  $escaped = "/tmp/$containerName"
-  $escapedPy = $escaped.Replace("'", "\'")
-  $imageCommand = "from ultralytics import YOLO; m=YOLO('/app/models/best.pt'); r=m.predict(source='$escapedPy', device='cpu', imgsz=640, verbose=False); print('image_predictions:', len(r), 'boxes:', [len(x.boxes) if x.boxes is not None else 0 for x in r])"
-  & docker compose exec -T ml-service python -c $imageCommand
+  $containerMediaPath = "/tmp/$containerName"
+  $imageCommand = "import os; from ultralytics import YOLO; m=YOLO('/app/models/best.pt'); r=m.predict(source=os.environ['ROADSIGHT_PREFLIGHT_MEDIA'], device='cpu', imgsz=640, verbose=False); print('image_predictions:', len(r), 'boxes:', [len(x.boxes) if x.boxes is not None else 0 for x in r])"
+  & docker compose exec -T -e "ROADSIGHT_PREFLIGHT_MEDIA=$containerMediaPath" ml-service python -c $imageCommand
   if ($LASTEXITCODE -ne 0) { throw "Direct image inference failed in the running container. Inspect the traceback and ML service logs." }
   Write-Host "PASS direct image inference in the current container" -ForegroundColor Green
 }
@@ -44,10 +43,9 @@ if ($videoPath) {
   $containerName = "roadsight-module3-video" + [System.IO.Path]::GetExtension($videoPath).ToLowerInvariant()
   & docker compose cp $videoPath "ml-service:/tmp/$containerName"
   if ($LASTEXITCODE -ne 0) { throw "Could not copy the smoke-test video to the ML container." }
-  $escaped = "/tmp/$containerName"
-  $escapedPy = $escaped.Replace("'", "\'")
-  $videoCommand = "from ultralytics import YOLO; m=YOLO('/app/models/best.pt'); r=m.predict(source='$escapedPy', device='cpu', imgsz=640, verbose=False, stream=False); print('video_frame_results:', len(r), 'total_boxes:', sum(len(x.boxes) if x.boxes is not None else 0 for x in r))"
-  & docker compose exec -T ml-service python -c $videoCommand
+  $containerMediaPath = "/tmp/$containerName"
+  $videoCommand = "import os; from ultralytics import YOLO; m=YOLO('/app/models/best.pt'); r=m.predict(source=os.environ['ROADSIGHT_PREFLIGHT_MEDIA'], device='cpu', imgsz=640, verbose=False, stream=False); print('video_frame_results:', len(r), 'total_boxes:', sum(len(x.boxes) if x.boxes is not None else 0 for x in r))"
+  & docker compose exec -T -e "ROADSIGHT_PREFLIGHT_MEDIA=$containerMediaPath" ml-service python -c $videoCommand
   if ($LASTEXITCODE -ne 0) { throw "Direct short-video inference failed in the running container. Inspect the traceback and ML service logs." }
   Write-Host "PASS direct short-video inference in the current container" -ForegroundColor Green
 }

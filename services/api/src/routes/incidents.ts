@@ -33,8 +33,17 @@ function validateCoordinates(latitude: number | null, longitude: number | null):
 export function registerIncidentRoutes(app: Express, pool: Pool, jwtSecret: string): void {
   const requireSession = authenticate(pool, jwtSecret);
 
-  /** Public-to-authenticated hazard catalogue; raw evidence paths and uploader identifiers are not exposed. */
+  /** Authority/admin review catalogue. Driver-safe public reads use the separate /driver endpoints. */
   app.get("/api/v1/incidents", requireSession, asyncRoute(async (req, res) => {
+    const user = req.authUser;
+    if (!user || (user.role !== "authority" && user.role !== "platform_admin")) {
+      res.status(user ? 403 : 401).json({ error: user ? "forbidden" : "authentication_required", message: "Only authorized authorities and platform administrators can access the incident review catalogue." });
+      return;
+    }
+    if (user.role === "authority" && !user.organizationId) {
+      res.status(403).json({ error: "organization_required", message: "This authority account must belong to a municipality." });
+      return;
+    }
     const limit = boundedInteger(req.query.limit, 20, 1, 100);
     const offset = boundedInteger(req.query.offset, 0, 0, 100000);
     const latitude = optionalFinite(req.query.lat);
@@ -56,17 +65,25 @@ export function registerIncidentRoutes(app: Express, pool: Pool, jwtSecret: stri
     }
 
     const params: Array<string | number> = [];
+    let scopePredicate = "";
+    if (user.role === "authority") {
+      params.push(user.organizationId!);
+      scopePredicate = `AND (ri.authority_organization_id IS NULL OR ri.authority_organization_id = $${params.length}::uuid)`;
+    }
     let locationPredicate = "";
     if (latitude !== null && longitude !== null) {
       params.push(latitude, longitude, radiusM);
-      locationPredicate = `AND ST_DWithin(ri.geom, ST_SetSRID(ST_MakePoint($1::double precision, $2::double precision), 4326)::geography, $3::double precision)`;
+      const latitudeIndex = params.length - 2;
+      const longitudeIndex = params.length - 1;
+      const radiusIndex = params.length;
+      locationPredicate = `AND ST_DWithin(ri.geom, ST_SetSRID(ST_MakePoint($${longitudeIndex}::double precision, $${latitudeIndex}::double precision), 4326)::geography, $${radiusIndex}::double precision)`;
     }
     const limitIndex = params.length + 1;
     const offsetIndex = params.length + 2;
     params.push(limit, offset);
     const result = await pool.query(
       `SELECT ri.id, ri.incident_code, ri.title, ri.description, ri.severity, ri.status,
-              ri.latitude, ri.longitude, ri.location_accuracy_m, ri.location_source,
+              ri.authority_organization_id, ri.latitude, ri.longitude, ri.location_accuracy_m, ri.location_source,
               ri.first_observed_at, ri.last_observed_at, ri.verified_at, ri.resolved_at,
               ri.detector_confidence, ri.model_version, ri.matching_method, ri.matching_confidence,
               ri.created_at, ri.updated_at,
@@ -75,7 +92,7 @@ export function registerIncidentRoutes(app: Express, pool: Pool, jwtSecret: stri
               MIN(ST_Distance(s.geom, ri.geom)) FILTER (WHERE s.geom IS NOT NULL AND s.review_status <> 'rejected') AS nearest_sighting_distance_m
        FROM road_incidents ri
        LEFT JOIN sightings s ON s.incident_id = ri.id
-       WHERE ri.status <> 'rejected' ${locationPredicate}
+       WHERE ri.status <> 'rejected' ${scopePredicate} ${locationPredicate}
        GROUP BY ri.id
        ORDER BY CASE ri.status WHEN 'candidate' THEN 0 WHEN 'reported' THEN 1 WHEN 'under_review' THEN 2 ELSE 3 END,
                 ri.last_observed_at DESC
@@ -86,13 +103,22 @@ export function registerIncidentRoutes(app: Express, pool: Pool, jwtSecret: stri
   }));
 
   app.get("/api/v1/incidents/:id", requireSession, asyncRoute(async (req, res) => {
+    const user = req.authUser;
+    if (!user || (user.role !== "authority" && user.role !== "platform_admin")) {
+      res.status(user ? 403 : 401).json({ error: user ? "forbidden" : "authentication_required", message: "Only authorized authorities and platform administrators can access incident review details." });
+      return;
+    }
+    if (user.role === "authority" && !user.organizationId) {
+      res.status(403).json({ error: "organization_required", message: "This authority account must belong to a municipality." });
+      return;
+    }
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(req.params.id)) {
       res.status(400).json({ error: "invalid_incident_id", message: "Incident ID must be a UUID." });
       return;
     }
     const result = await pool.query(
       `SELECT ri.id, ri.incident_code, ri.title, ri.description, ri.severity, ri.status,
-              ri.latitude, ri.longitude, ri.location_accuracy_m, ri.location_source,
+              ri.authority_organization_id, ri.latitude, ri.longitude, ri.location_accuracy_m, ri.location_source,
               ri.first_observed_at, ri.last_observed_at, ri.verified_at, ri.resolved_at,
               ri.detector_confidence, ri.model_version, ri.matching_method, ri.matching_confidence,
               ri.matching_details, ri.created_at, ri.updated_at,
@@ -118,7 +144,12 @@ export function registerIncidentRoutes(app: Express, pool: Pool, jwtSecret: stri
       res.status(404).json({ error: "incident_not_found", message: "The incident does not exist or is not available." });
       return;
     }
-    res.json({ incident: result.rows[0], note: "Stored evidence and automatic match scores are not proof that a hazard is genuine. Human review is required." });
+    const incident = result.rows[0] as { authority_organization_id?: string | null } & Record<string, unknown>;
+    if (user.role === "authority" && incident.authority_organization_id && incident.authority_organization_id !== user.organizationId) {
+      res.status(404).json({ error: "incident_not_found", message: "The incident does not exist in this municipality's scope." });
+      return;
+    }
+    res.json({ incident, note: "Stored evidence and automatic match scores are not proof that a hazard is genuine. Human review is required." });
   }));
 
   // Reconciliation is deliberately restricted to platform administrators. It allows pre-Module-05

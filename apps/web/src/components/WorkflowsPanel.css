@@ -1,0 +1,63 @@
+.workflow-panel { margin: 22px 0; overflow: hidden; }
+.workflow-header-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.workflow-role { border: 1px solid var(--line, #dbe3eb); border-radius: 999px; padding: 5px 10px; text-transform: capitalize; font-size: 11px; font-weight: 800; letter-spacing: .04em; color: var(--muted, #637184); background: var(--surface, #f8fafc); }
+.workflow-alert { display: flex; gap: 9px; align-items: flex-start; margin: 14px 20px 0; padding: 11px 13px; border-radius: 10px; font-size: 13px; line-height: 1.45; }
+.workflow-alert.error { color: #9f2727; background: #fff0ef; border: 1px solid #ffd8d5; }
+.workflow-alert.success { color: #146a4a; background: #eaf8f0; border: 1px solid #c8eed9; }
+.workflow-note { display: flex; gap: 9px; align-items: flex-start; color: var(--muted, #637184); background: var(--surface, #f8fafc); border-radius: 10px; margin: 14px 20px 0; padding: 12px; font-size: 12px; line-height: 1.45; }
+.workflow-section { padding: 20px; border-top: 1px solid var(--line, #e5eaf0); }
+.workflow-section-title { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; color: var(--ink, #122238); }
+.workflow-section-title > div { flex: 1; display: flex; flex-direction: column; gap: 3px; }
+.workflow-section-title strong { font-size: 15px; }
+.workflow-section-title span:not(.workflow-count) { color: var(--muted, #637184); font-size: 12px; line-height: 1.4; }
+.workflow-count { display: inline-flex; align-items: center; justify-content: center; min-width: 25px; height: 25px; padding: 0 7px; border-radius: 99px; font-size: 11px; font-weight: 800; color: #334155; background: #eef2f7; }
+.workflow-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.workflow-card { border: 1px solid var(--line, #e2e8f0); border-radius: 13px; padding: 15px; min-width: 0; background: var(--panel, #fff); }
+.workflow-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.workflow-code { color: #4a6689; font-size: 10px; font-weight: 900; letter-spacing: .09em; overflow-wrap: anywhere; }
+.workflow-card h3 { margin: 5px 0 0; color: var(--ink, #122238); font-size: 15px; line-height: 1.3; }
+.workflow-subcode { margin-top: 4px; color: var(--muted, #718096); font-size: 11px; }
+.workflow-card-description { color: var(--muted, #637184); font-size: 12px; line-height: 1.5; margin: 10px 0; }
+.workflow-status { border-radius: 99px; padding: 5px 8px; background: #eef2f7; color: #526073; text-transform: capitalize; font-size: 10px; font-weight: 900; white-space: nowrap; }
+.workflow-status.status-verified, .workflow-status.status-resolved { color: #146a4a; background: #e7f8ed; }
+.workflow-status.status-rejected, .workflow-status.status-cancelled { color: #a32a2a; background: #fff0ef; }
+.workflow-status.status-repair_submitted, .workflow-status.status-awaiting_verification { color: #765316; background: #fff4d8; }
+.workflow-status.status-in_progress, .workflow-status.status-accepted { color: #245aa7; background: #e9f2ff; }
+.workflow-status-stack { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.overdue-flag { display: inline-flex; align-items: center; gap: 4px; border-radius: 99px; padding: 4px 7px; font-size: 9px; font-weight: 900; color: #a32626; background: #fff0ef; }
+.workflow-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 13px; color: var(--muted, #637184); font-size: 10px; margin: 11px 0; }
+.workflow-meta > span { display: inline-flex; align-items: center; gap: 5px; }
+.workflow-map-pin { font-size: 15px; line-height: 1; }
+.workflow-actions { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 9px; margin-top: 12px; }
+.workflow-actions label { display: flex; flex-direction: column; gap: 6px; min-width: 115px; flex: 1; color: var(--muted, #637184); font-size: 10px; font-weight: 800; }
+.workflow-actions select, .workflow-actions input[type="datetime-local"], .workflow-actions textarea { color: var(--ink, #122238); background: var(--surface, #fff); border: 1px solid var(--line, #dbe3eb); border-radius: 8px; padding: 8px 9px; font: inherit; font-size: 12px; width: 100%; min-width: 0; }
+.workflow-actions .primary-button, .workflow-actions .subtle-button, .workflow-actions .danger-button { min-height: 34px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: 11px; padding: 8px 10px; }
+.workflow-actions .danger-button { border: 1px solid #ffd1cd; background: #fff4f3; color: #a52c2c; border-radius: 8px; font-weight: 800; cursor: pointer; }
+.notes-field { flex: 1 1 100% !important; }
+.file-picker { flex: 0 1 auto !important; display: inline-flex !important; position: relative; flex-direction: row !important; align-items: center; justify-content: center; min-height: 34px; padding: 8px 10px; border: 1px solid var(--line, #dbe3eb); border-radius: 8px; cursor: pointer; color: var(--ink, #122238) !important; font-size: 11px !important; }
+.file-picker input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
+.selected-file { max-width: 190px; overflow-wrap: anywhere; color: var(--muted, #637184); font-size: 10px; }
+.workflow-notes { border-left: 3px solid #d6e0ed; padding: 4px 0 4px 10px; margin: 11px 0; }
+.workflow-notes strong { font-size: 10px; color: var(--muted, #637184); text-transform: uppercase; letter-spacing: .05em; }
+.workflow-notes p { font-size: 12px; line-height: 1.5; white-space: pre-wrap; margin: 4px 0 0; color: var(--ink, #122238); }
+.repair-evidence-list { display: flex; flex-wrap: wrap; gap: 7px; margin: 10px 0; }
+.evidence-link { display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--line, #dbe3eb); background: var(--surface, #f8fafc); color: #33547b; border-radius: 8px; padding: 7px 9px; font-size: 10px; font-weight: 700; cursor: pointer; overflow-wrap: anywhere; }
+.workflow-card-foot { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 7px; border-top: 1px solid var(--line, #edf1f5); padding-top: 10px; margin-top: 12px; color: var(--muted, #718096); font-size: 10px; }
+.workflow-empty { display: flex; align-items: center; flex-direction: column; gap: 8px; text-align: center; color: var(--muted, #637184); padding: 25px 20px; font-size: 12px; line-height: 1.5; }
+.workflow-empty strong { color: var(--ink, #122238); font-size: 14px; }
+.workflow-empty.compact { padding: 16px 10px; border: 1px dashed var(--line, #dbe3eb); border-radius: 10px; }
+.workflow-admin-tools { margin: 0 20px 16px; border-radius: 11px; padding: 13px; border: 1px solid var(--line, #e2e8f0); display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.workflow-admin-tools > div { display: flex; flex-direction: column; gap: 3px; }
+.workflow-admin-tools strong { font-size: 12px; }
+.workflow-admin-tools span { color: var(--muted, #637184); font-size: 11px; line-height: 1.4; }
+.notification-list { display: grid; gap: 8px; }
+.notification-item { display: flex; gap: 10px; align-items: flex-start; padding: 11px; border: 1px solid var(--line, #e2e8f0); border-radius: 10px; }
+.notification-item.unread { background: #f6f9ff; border-color: #d9e5f7; }
+.notification-icon { display: grid; place-items: center; width: 29px; height: 29px; flex: 0 0 29px; border-radius: 9px; background: #e8eef8; color: #3e5e8a; }
+.notification-copy { flex: 1; min-width: 0; }
+.notification-copy strong { font-size: 12px; display: block; }
+.notification-copy p { margin: 4px 0; color: var(--muted, #637184); font-size: 11px; line-height: 1.45; }
+.notification-copy > span { color: var(--muted, #718096); font-size: 10px; }
+.workflow-footer { display: flex; align-items: flex-start; gap: 8px; padding: 13px 20px; border-top: 1px solid var(--line, #e5eaf0); color: var(--muted, #637184); font-size: 11px; line-height: 1.45; }
+@media (max-width: 960px) { .workflow-cards { grid-template-columns: 1fr; } }
+@media (max-width: 640px) { .workflow-section { padding: 15px; } .workflow-card { padding: 12px; } .workflow-card-top { flex-direction: column; } .workflow-admin-tools { align-items: flex-start; flex-direction: column; margin: 0 15px 14px; } .workflow-actions .primary-button, .workflow-actions .subtle-button, .workflow-actions .danger-button { flex: 1 1 auto; } }

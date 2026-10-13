@@ -37,9 +37,9 @@ app.use(helmet());
 app.use(cors({ origin: allowedOrigins, credentials: true }));
 app.use(express.json({ limit: "1mb" }));
 
-app.get("/", (_req: Request, res: Response) => res.json({ name: "RoadSight API", module: "05-duplicate-matching" }));
+app.get("/", (_req: Request, res: Response) => res.json({ name: "RoadSight API", module: "08-final-integration" }));
 app.get("/api/v1/health/live", (_req: Request, res: Response) => res.json({
-  status: "alive", service: "roadsight-api", module: "05-duplicate-matching", timestamp: new Date().toISOString(),
+  status: "alive", service: "roadsight-api", module: "08-final-integration", timestamp: new Date().toISOString(),
 }));
 
 async function checkDatabase() {
@@ -74,18 +74,18 @@ app.get("/api/v1/health/ready", async (_req: Request, res: Response) => {
     }
   });
   res.status(healthy ? 200 : 503).json({
-    status: healthy ? "healthy" : "degraded", module: "05-duplicate-matching", timestamp: new Date().toISOString(),
+    status: healthy ? "healthy" : "degraded", module: "08-final-integration", timestamp: new Date().toISOString(),
     services, note: "Authenticated image/video detection is available only when a compatible YOLO checkpoint is loaded.",
   });
 });
 app.get("/api/v1/meta", (_req: Request, res: Response) => res.json({
-  product: "RoadSight", module: "05-duplicate-matching",
+  product: "RoadSight", module: "08-final-integration",
   roles: ["citizen", "authority", "contractor", "platform_admin"],
   locationSources: ["device_gps", "exif_gps", "manual_pin", "authority_pin", "unknown"],
   features: { authentication: "enabled", roleAuthorization: "enabled", organizationScoping: "enabled",
     realInference: "enabled_module_03", imageDetection: "enabled", sampledVideoDetection: "enabled",
     locationProvenance: "enabled_module_04", exifGpsExtraction: "images_only",
-    persistentSightings: "enabled_module_04", spatialMatching: "enabled_module_05", canonicalIncidents: "enabled", duplicateMatching: "spatiotemporal_plus_exact_media_hash_and_detector_class_overlap", visualPerceptualHash: "not_implemented" },
+    persistentSightings: "enabled_module_04", spatialMatching: "enabled_module_05", canonicalIncidents: "enabled", duplicateMatching: "spatiotemporal_plus_exact_media_hash_and_detector_class_overlap", visualPerceptualHash: "not_implemented", driverMap: "enabled_module_07", routeAwareAlerts: "enabled", repeatAlertSuppression: "30_minutes", liveCameraDetection: "enabled_module_08", imageBoundingBoxOverlay: "enabled_module_08", sampledVideoOverlay: "enabled_module_08", recurrenceReview: "enabled_module_08", roleSpecificWorkspaces: "enabled_module_08" },
 }));
 
 registerAuthRoutes(app, pool, { jwtSecret: JWT_ACCESS_SECRET, refreshCookieSecure: REFRESH_COOKIE_SECURE, allowedOrigins });
@@ -127,7 +127,7 @@ process.on("SIGTERM", () => void shutdown("SIGTERM"));
 
 async function start() {
   await runMigrations(pool);
-  server = app.listen(PORT, "0.0.0.0", () => console.log(`[roadsight-api] listening on :${PORT} (Module 05)`));
+  server = app.listen(PORT, "0.0.0.0", () => console.log(`[roadsight-api] listening on :${PORT} (Module 08)`));
 }
 start().catch(async (error: unknown) => {
   console.error("[roadsight-api] startup failed", error instanceof Error ? error.message : "unknown error");

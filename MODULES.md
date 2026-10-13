@@ -1,21 +1,19 @@
 # RoadSight module roadmap
 
-| Module | Scope | Status |
+| Module | Scope | Status in this overlay |
 |---|---|---|
-| 01 | Foundation: dashboard shell, service contracts, PostGIS schema | Delivered |
-| 02 | Identity, authentication, refresh sessions, role and organization checks | User reported all checks passed |
-| 03 | YOLO image/video inference and authenticated upload gateway | Basic verification reported passing; user-maintained YOLOv12 compatibility fix must remain intact |
-| 04 | Location selection, image EXIF metadata, provenance, evidence storage, persisted sightings/history | Basic verification, API tests and typecheck reported passing after fixes |
-| 05 | Spatial/time matching, exact-media fingerprint, canonical incident candidates, ambiguity handling | Delivered as this overlay; local integration/regression checks required |
-| 06 | Authority/contractor workflow, human adjudication, assignment, repair evidence, audit/SLA notifications | Planned |
-| 07 | Driver map, nearby hazards, route alerts and road condition indicators | Planned |
-| 08 | Admin tools, operations, observability, deployment and retention | Planned |
+| 01 | Foundation, Compose services, PostGIS schema and dashboard | Existing |
+| 02 | Identity, secure sessions, four roles and organization boundaries | Existing |
+| 03 | YOLO image/video inference and authenticated upload flow | Existing; preserve the official YOLOv12 fix |
+| 04 | Location provenance, metadata extraction and stored sightings | Existing |
+| 05 | Duplicate matching and canonical incident candidates | Existing |
+| 06 | Authority review, contractor work orders, repair evidence, audit and reminders | Existing |
+| 07 | Driver map, nearby alerts, route-aware hazard corridor and repeat suppression | This upgrade |
+| 08 | Production hardening, deployments, monitoring and broader operations | Future |
 
-## Module 05 matching rules
+Module 07 extends the existing authenticated API and PostgreSQL/PostGIS database. It does not replace Modules 03–06 or the YOLOv12 ML container.
 
-- Only sightings with known coordinates and at least one detection are eligible to create or join an incident candidate.
-- Nearby eligible incidents are fetched using PostGIS; matching uses bounded distance and time windows, detector-class overlap, and exact media SHA-256 equality.
-- Multiple similarly ranked matches are sent to `needs_review`; the algorithm does not choose arbitrarily.
-- A newly created incident starts with status `candidate` and severity `unknown`. Automatic matching never verifies a hazard, assigns official severity or changes the sighting's pending human-review state.
-- Sightings with unknown coordinates remain unlinked. Historical unmatched sightings can be processed by a platform administrator in bounded batches.
-- Perceptual image hashes/embeddings are not implemented in this release. A media hash detects byte-identical files only.
+<!-- RoadSight Module 08 roadmap -->
+## Module 08 — Final integration
+
+Scope: live-camera inference, evidence-aligned overlays, role-specific workspaces, recurrence review and operational hardening. The source patch is packaged; local database/container and browser verification are still required.

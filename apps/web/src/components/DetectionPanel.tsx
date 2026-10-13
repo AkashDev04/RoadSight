@@ -1,6 +1,8 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import { Activity, AlertTriangle, CheckCircle2, Cpu, FileVideo2, ImagePlus, LoaderCircle, ScanSearch, ShieldCheck, UploadCloud } from "lucide-react";
+import { Activity, AlertTriangle, Camera, CheckCircle2, Cpu, FileVideo2, ImagePlus, LoaderCircle, ScanSearch, ShieldCheck, UploadCloud } from "lucide-react";
 import SightingCapturePanel from "./SightingCapturePanel";
+import LiveCameraPanel from "./LiveCameraPanel";
+import DetectionOverlay from "./DetectionOverlay";
 
 type MediaKind = "image" | "video";
 type Detection = {
@@ -66,6 +68,10 @@ function formatTime(seconds: number) {
 
 export default function DetectionPanel({ accessToken }: { accessToken: string | null }) {
   const [kind, setKind] = useState<MediaKind>("image");
+  const [cameraMode, setCameraMode] = useState(false);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [videoTime, setVideoTime] = useState(0);
+  const [showBoundingBoxes, setShowBoundingBoxes] = useState(true);
   const [file, setFile] = useState<File | null>(null);
   const [confidence, setConfidence] = useState(0.25);
   const [busy, setBusy] = useState(false);
@@ -78,6 +84,13 @@ export default function DetectionPanel({ accessToken }: { accessToken: string | 
     setError("");
     setNotice("");
   }, [accessToken]);
+
+  useEffect(() => {
+    if (!file) { setPreviewUrl(null); return; }
+    const url = URL.createObjectURL(file);
+    setPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
 
   const maxBytes = kind === "image" ? 20 * 1024 * 1024 : 100 * 1024 * 1024;
   const acceptedFiles = kind === "image"
@@ -117,6 +130,14 @@ export default function DetectionPanel({ accessToken }: { accessToken: string | 
   };
 
   const detectionsForImage = result?.media_type === "image" ? result.detections : [];
+  const videoFrame = result?.media_type === "video"
+    ? result.frame_results.reduce<VideoFrame | null>((closest, frame) => {
+        if (!closest) return frame;
+        return Math.abs(frame.timestamp_seconds - videoTime) < Math.abs(closest.timestamp_seconds - videoTime) ? frame : closest;
+      }, null)
+    : null;
+  const showVideoOverlay = Boolean(result?.media_type === "video" && videoFrame
+    && Math.abs(videoFrame.timestamp_seconds - videoTime) <= 0.18);
 
   return <section className="detection-panel" id="detection">
     <div className="detection-heading-row">
@@ -130,11 +151,12 @@ export default function DetectionPanel({ accessToken }: { accessToken: string | 
 
     {!accessToken && <div className="detection-signin"><ShieldCheck size={17} /><span><strong>Sign in required.</strong> Create a citizen account or sign in above to run a detection request.</span></div>}
 
-    <div className="detection-content">
+    {cameraMode ? <LiveCameraPanel accessToken={accessToken} confidence={confidence} onConfidenceChange={setConfidence} /> : <div className="detection-content">
       <form className="detection-form" onSubmit={submit}>
         <div className="detection-mode-switch" role="tablist" aria-label="Media type">
-          <button type="button" role="tab" aria-selected={kind === "image"} className={kind === "image" ? "selected" : ""} onClick={() => { setKind("image"); setFile(null); setResult(null); setError(""); }}><ImagePlus size={15} /> Image</button>
-          <button type="button" role="tab" aria-selected={kind === "video"} className={kind === "video" ? "selected" : ""} onClick={() => { setKind("video"); setFile(null); setResult(null); setError(""); }}><FileVideo2 size={15} /> Video</button>
+          <button type="button" role="tab" aria-selected={!cameraMode && kind === "image"} className={!cameraMode && kind === "image" ? "selected" : ""} onClick={() => { setCameraMode(false); setKind("image"); setFile(null); setResult(null); setError(""); setVideoTime(0); }}><ImagePlus size={15} /> Image</button>
+          <button type="button" role="tab" aria-selected={!cameraMode && kind === "video"} className={!cameraMode && kind === "video" ? "selected" : ""} onClick={() => { setCameraMode(false); setKind("video"); setFile(null); setResult(null); setError(""); setVideoTime(0); }}><FileVideo2 size={15} /> Video</button>
+          <button type="button" role="tab" aria-selected={cameraMode} className={cameraMode ? "selected" : ""} onClick={() => { setCameraMode(true); setFile(null); setResult(null); setError(""); setVideoTime(0); }}><Camera size={15} /> Camera</button>
         </div>
         <label className="detection-dropzone">
           <input type="file" accept={acceptedFiles} onChange={(event) => { setFile(event.target.files?.[0] ?? null); setResult(null); setError(""); }} />
@@ -165,7 +187,22 @@ export default function DetectionPanel({ accessToken }: { accessToken: string | 
           </div>
           <div className="result-file-line"><span>{result.filename}</span><span>{result.model.device ?? "device n/a"}</span></div>
           {result.media_type === "image" && <div className="result-dimensions">Image size: {result.input.width} × {result.input.height} px</div>}
+          {result.media_type === "image" && previewUrl && <>
+            <div className="detection-preview-toolbar"><span>Original image preview</span><button type="button" aria-pressed={showBoundingBoxes} onClick={() => setShowBoundingBoxes((value) => !value)}>{showBoundingBoxes ? "View original only" : "Show detection boxes"}</button></div>
+            <div className="uploaded-preview" aria-label={showBoundingBoxes ? "Image with detection overlays" : "Original image without overlays"}>
+              <img src={previewUrl} alt="Original uploaded road image" />
+              {showBoundingBoxes && <DetectionOverlay width={result.input.width} height={result.input.height} detections={result.detections} />}
+            </div>
+          </>}
           {result.media_type === "video" && <div className="result-dimensions">Duration {result.input.duration_seconds.toFixed(1)} s · {result.sampling.sampled_frames} sampled frames · every ~{result.sampling.effective_interval_seconds.toFixed(1)} s</div>}
+          {result.media_type === "video" && previewUrl && <div className="uploaded-video-preview">
+            <div className="detection-preview-toolbar"><span>Original video · sampled frame overlays</span><button type="button" aria-pressed={showBoundingBoxes} onClick={() => setShowBoundingBoxes((value) => !value)}>{showBoundingBoxes ? "Hide detection boxes" : "Show detection boxes"}</button></div>
+            <div className="uploaded-video-stage" style={{ aspectRatio: videoFrame ? `${videoFrame.width} / ${videoFrame.height}` : "16 / 9" }}>
+              <video src={previewUrl} controls preload="metadata" onTimeUpdate={(event) => setVideoTime(event.currentTarget.currentTime)} aria-label="Original uploaded video with sampled detection overlays" />
+              {showBoundingBoxes && videoFrame && showVideoOverlay && <DetectionOverlay width={videoFrame.width} height={videoFrame.height} detections={videoFrame.detections} />}
+            </div>
+            <p>{showBoundingBoxes && showVideoOverlay && videoFrame ? `Showing boxes for sampled frame at ${formatTime(videoFrame.timestamp_seconds)}.` : "Overlays appear only near a processed sample timestamp; other video frames were not analyzed."}</p>
+          </div>}
           {summaryEntries.length > 0 && <div className="class-summary">{summaryEntries.map(([name, count]) => <span key={name}><strong>{name}</strong><em>{count}</em></span>)}</div>}
           {result.media_type === "image" && <div className="detection-list">
             {detectionsForImage.map((detection, index) => <div className="detection-row" key={`${detection.class_id}-${index}`}>
@@ -182,6 +219,6 @@ export default function DetectionPanel({ accessToken }: { accessToken: string | 
           {accessToken && file && <SightingCapturePanel accessToken={accessToken} file={file} result={result} />}
         </>}
       </div>
-    </div>
+    </div>}
   </section>;
 }

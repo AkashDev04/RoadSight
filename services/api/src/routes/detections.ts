@@ -32,6 +32,16 @@ const detectionLimiter = rateLimit({
   message: { error: "upload_rate_limited", message: "Too many analysis requests. Wait 15 minutes and try again." },
 });
 
+// Live-camera frames use a dedicated, bounded limit so the regular upload limiter
+// remains conservative while a signed-in user can analyze one reduced frame every ~3 seconds.
+const cameraFrameLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 25,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { error: "camera_rate_limited", message: "Live camera analysis is temporarily rate limited. Pause briefly before resuming." },
+});
+
 function singleFileRequired(req: Request, res: Response): boolean {
   if (req.file?.buffer?.length) return true;
   res.status(400).json({ error: "file_required", message: "Attach one media file using the multipart field name 'file'." });
@@ -152,4 +162,6 @@ export function registerDetectionRoutes(app: Express, pool: Pool, config: Detect
   const requireSession = authenticate(pool, config.jwtSecret);
   app.post("/api/v1/detections/image", detectionLimiter, requireSession, imageUpload, asyncRoute((req, res) => forwardToMl(req, res, config, "image")));
   app.post("/api/v1/detections/video", detectionLimiter, requireSession, videoUpload, asyncRoute((req, res) => forwardToMl(req, res, config, "video")));
+  app.post("/api/v1/detections/camera-frame", requireSession, cameraFrameLimiter, imageUpload,
+    asyncRoute((req, res) => forwardToMl(req, res, config, "image")));
 }

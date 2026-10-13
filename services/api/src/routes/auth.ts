@@ -189,6 +189,13 @@ export function registerAuthRoutes(app: Express, pool: Pool, config: AuthRouteCo
     res.json({ user: req.authUser });
   });
 
+  app.get("/api/v1/admin/organizations", authenticateUser, allowRoles("platform_admin"), asyncRoute(async (_req, res) => {
+    const result = await pool.query<{ id: string; name: string; organization_type: string; is_active: boolean; created_at: Date }>(
+      "SELECT id, name, organization_type, is_active, created_at FROM organizations ORDER BY created_at DESC LIMIT 100",
+    );
+    res.json({ organizations: result.rows });
+  }));
+
   app.post("/api/v1/admin/organizations", authenticateUser, allowRoles("platform_admin"), asyncRoute(async (req, res) => {
     const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
     const organizationType = req.body?.organizationType;

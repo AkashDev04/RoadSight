@@ -11,6 +11,9 @@ import { authenticate } from "../auth/middleware.js";
 import { LocationInputError, selectSightingLocation, type ExifGps } from "../domain/sighting-location.js";
 import { matchPersistedSighting } from "../domain/match-persisted-sighting.js";
 import { registerIncidentRoutes } from "./incidents.js";
+import { registerWorkflowRoutes } from "./workflows.js";
+import { registerDriverRoutes } from "./driver.js";
+import { registerRecurrenceRoutes } from "./recurrence.js";
 
 type AsyncRoute = (req: Request, res: Response) => Promise<unknown>;
 const asyncRoute = (handler: AsyncRoute): RequestHandler => (req, res, next) => {
@@ -474,4 +477,7 @@ export function registerSightingRoutes(app: Express, pool: Pool, config: { jwtSe
   // Register related incident-catalogue routes here to avoid replacing the user's
   // existing index.ts (which may contain environment-specific ioredis/type fixes).
   registerIncidentRoutes(app, pool, config.jwtSecret);
+  registerWorkflowRoutes(app, pool, config.jwtSecret);
+  registerDriverRoutes(app, pool, config.jwtSecret);
+  registerRecurrenceRoutes(app, pool, config.jwtSecret);
 }

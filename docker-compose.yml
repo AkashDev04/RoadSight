@@ -70,6 +70,7 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-roadsight}:${POSTGRES_PASSWORD:-roadsight_dev_only_change_me}@database:5432/${POSTGRES_DB:-roadsight}
       REDIS_URL: redis://redis:6379
       ML_SERVICE_URL: ${ML_SERVICE_URL:-http://ml-service:8000}
+      ROUTING_SERVICE_URL: ${ROUTING_SERVICE_URL:-https://router.project-osrm.org}
       MAX_IMAGE_MB: ${MAX_IMAGE_MB:-20}
       MAX_VIDEO_MB: ${MAX_VIDEO_MB:-100}
       ML_REQUEST_TIMEOUT_MS: ${ML_REQUEST_TIMEOUT_MS:-180000}
@@ -96,6 +97,9 @@ services:
     restart: unless-stopped
     environment:
       VITE_API_PROXY_TARGET: http://api:4000
+      VITE_MAP_TILE_BASE_URL: ${VITE_MAP_TILE_BASE_URL:-https://tile.openstreetmap.org}
+      VITE_MAP_TILE_ATTRIBUTION: ${VITE_MAP_TILE_ATTRIBUTION:-Â© OpenStreetMap contributors}
+      VITE_MAP_ATTRIBUTION_URL: ${VITE_MAP_ATTRIBUTION_URL:-https://www.openstreetmap.org/copyright}
     ports:
       - "${WEB_PORT:-5173}:5173"
     depends_on:
