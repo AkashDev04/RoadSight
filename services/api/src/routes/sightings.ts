@@ -8,7 +8,8 @@ import { rateLimit } from "express-rate-limit";
 import multer from "multer";
 import type { Pool } from "pg";
 import { authenticate } from "../auth/middleware.js";
-import { LocationInputError, selectSightingLocation, type ExifGps } from "../domain/sighting-location.js";
+import { sanitizeBoxes, type StoredBox } from "../domain/evidence-review.js";
+import { LocationInputError, selectLiveCameraLocation, selectSightingLocation, type ExifGps } from "../domain/sighting-location.js";
 import { matchPersistedSighting } from "../domain/match-persisted-sighting.js";
 import { registerIncidentRoutes } from "./incidents.js";
 import { registerWorkflowRoutes } from "./workflows.js";
@@ -30,6 +31,7 @@ type DetectionSummary = {
   model: { checkpointName: string | null; task: string | null; device: string | null };
   input: Record<string, number>;
   sampling: Record<string, number>;
+  boxes?: StoredBox[];
 };
 
 type ReceiptClaims = JwtPayload & {
@@ -233,6 +235,7 @@ function validateReceipt(receipt: unknown, jwtSecret: string, userId: string, me
         device: typeof model.device === "string" ? model.device : null,
       },
       input: Object.fromEntries(Object.entries(input).filter((entry): entry is [string, number] => typeof entry[1] === "number" && Number.isFinite(entry[1])).slice(0, 8)),
+      boxes: sanitizeBoxes(value.boxes),
       sampling: Object.fromEntries(Object.entries(sampling).filter((entry): entry is [string, number] => typeof entry[1] === "number" && Number.isFinite(entry[1])).slice(0, 8)),
     },
   };
@@ -319,7 +322,9 @@ export function registerSightingRoutes(app: Express, pool: Pool, config: { jwtSe
     const digest = createHash("sha256").update(file.buffer).digest("hex");
     const validated = validateReceipt(req.body?.receipt, config.jwtSecret, req.authUser!.id, digest, mediaKind);
     const metadata = await extractMediaMetadata(file.buffer, mediaKind, validated.summary);
-    const location = selectSightingLocation({
+    const location = req.body?.locationMode === "live_camera" && mediaKind === "image"
+      ? selectLiveCameraLocation((validated.receiptPayload as Record<string, unknown>).captureLocation)
+      : selectSightingLocation({
       mode: req.body?.locationMode,
       mediaKind,
       latitude: req.body?.latitude,

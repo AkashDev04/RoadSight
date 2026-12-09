@@ -33,6 +33,8 @@ const redis = new Redis(REDIS_URL, {
 
 const app = express();
 app.disable("x-powered-by");
+// Number of reverse proxies in front of the API (1 behind Caddy). Required for correct client IPs in rate limiting.
+app.set("trust proxy", Number.parseInt(process.env.TRUST_PROXY ?? "0", 10) || 0);
 app.use(helmet());
 app.use(cors({ origin: allowedOrigins, credentials: true }));
 app.use(express.json({ limit: "1mb" }));

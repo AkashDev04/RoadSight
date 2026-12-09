@@ -1,6 +1,7 @@
 """YOLO inference engine for RoadSight. Checkpoints are loaded only from a local file."""
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import re
@@ -13,6 +14,26 @@ import numpy as np
 from PIL import Image
 
 logger = logging.getLogger("roadsight.ml")
+
+
+def rgb_image_to_model_array(image: Image.Image) -> np.ndarray:
+    """Return an HWC uint8 array in BGR order.
+
+    Ultralytics treats an in-memory numpy array as an OpenCV (BGR) image and flips it
+    to RGB internally; only file paths/PIL objects are handled differently. Passing an
+    RGB array therefore feeds the network swapped channels. Keep this conversion
+    explicit and covered by tests (see tests/test_preprocessing.py).
+    """
+    rgb = np.asarray(image.convert("RGB"))
+    return np.ascontiguousarray(rgb[..., ::-1])
+
+
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def severity_hint_for_class(class_name: str) -> tuple[str, str]:
@@ -63,6 +84,7 @@ class Detector:
         self.loaded = False
         self.load_state = "checkpoint_missing"
         self.model_task: str | None = None
+        self.checkpoint_sha256: str | None = None
         self._lock = threading.Lock()
 
     @staticmethod
@@ -112,6 +134,7 @@ class Detector:
             else:
                 raise RuntimeError("MODEL_DEVICE must be 'auto', 'cpu', or a CUDA device index such as '0'.")
 
+            self.checkpoint_sha256 = file_sha256(self.model_path)
             model = YOLO(str(self.model_path))
             task = getattr(model, "task", None)
             if task not in (None, "detect"):
@@ -136,6 +159,22 @@ class Detector:
     def checkpoint_name(self) -> str | None:
         return self.model_path.name if self.loaded else None
 
+    @staticmethod
+    def runtime_info() -> dict[str, Any]:
+        info: dict[str, Any] = {}
+        try:
+            import torch
+            import ultralytics
+            info.update({"torch": torch.__version__, "cuda_available": torch.cuda.is_available(),
+                         "ultralytics_version": getattr(ultralytics, "__version__", "unknown"),
+                         "ultralytics_path": os.path.dirname(getattr(ultralytics, "__file__", "") or "")})
+        except Exception:  # provenance must never break /model/info
+            pass
+        commit_file = Path("/opt/yolov12/.roadsight-commit")
+        if commit_file.is_file():
+            info["yolov12_commit"] = commit_file.read_text(encoding="utf-8").strip()[:40]
+        return info
+
     def info(self) -> dict[str, Any]:
         names: list[str] = []
         if self.loaded and self.model is not None:
@@ -149,6 +188,9 @@ class Detector:
             "model_loaded": self.loaded,
             "load_state": self.load_state,
             "checkpoint_name": self.checkpoint_name,
+            "checkpoint_sha256": self.checkpoint_sha256 if self.loaded else None,
+            "runtime": self.runtime_info() if self.loaded else None,
+            "input_color_order": "BGR (explicit conversion before Ultralytics predict)",
             "task": self.model_task,
             "device": self.device_label if self.loaded else None,
             "classes": names,
@@ -171,7 +213,7 @@ class Detector:
         started = time.perf_counter()
         with self._lock:
             result_list = self.model.predict(
-                source=np.asarray(image.convert("RGB")),
+                source=rgb_image_to_model_array(image),
                 conf=threshold,
                 iou=self.iou,
                 imgsz=self.image_size,

@@ -38,17 +38,18 @@ export default function DetectionOverlay({
           const boxHeight = bottom - y;
           if (!Number.isFinite(boxWidth) || !Number.isFinite(boxHeight) || boxWidth <= 0 || boxHeight <= 0) return null;
           const label = `${detection.class_name} ${Math.round(detection.confidence * 100)}%`;
-          const labelWidth = Math.min(width - x, Math.max(96, label.length * 7 + 14));
-          const labelY = y >= 24 ? y - 23 : y;
           return (
             <g key={`${detection.class_id ?? detection.class_name}-${index}`}>
               <rect x={x} y={y} width={boxWidth} height={boxHeight} fill="rgba(57,224,170,0.08)" stroke="#39e0aa" strokeWidth={Math.max(2, width / 480)} vectorEffect="non-scaling-stroke" />
-              <rect x={x} y={labelY} width={labelWidth} height={22} rx={3} fill="#0c3029" stroke="#39e0aa" strokeWidth={1} vectorEffect="non-scaling-stroke" />
-              <text x={x + 6} y={labelY + 15} fill="#eafff7" fontSize={Math.max(11, width / 64)} fontWeight={600}>{label}</text>
             </g>
           );
         })}
       </svg>
+      {detections.map((d, i) => {
+        const x = Math.max(0, Math.min(width, d.bbox_xyxy.x1)), y = Math.max(0, Math.min(height, d.bbox_xyxy.y1));
+        const nearTop = y / height < 0.08;
+        return <span key={`l${i}`} className="detection-tag" style={{ left: `${(x / width) * 100}%`, top: `${(y / height) * 100}%`, transform: nearTop ? "none" : "translateY(-100%)" }}>{d.class_name} {Math.round(d.confidence * 100)}%</span>;
+      })}
     </div>
   );
 }

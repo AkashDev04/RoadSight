@@ -26,9 +26,13 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # Install YOLOv12 from its authors' repository.
 # Do not install the unrelated PyPI Ultralytics implementation.
-RUN git clone --depth 1 \
+# YOLOV12_REF may be a branch or tag. The resolved commit is recorded and shown in
+# /model/info so a compatible commit can be pinned once demonstrated with best.pt.
+ARG YOLOV12_REF=main
+RUN git clone --depth 1 --branch ${YOLOV12_REF} \
     https://github.com/sunsmarterjie/yolov12.git \
     /opt/yolov12 \
+    && git -C /opt/yolov12 rev-parse HEAD > /opt/yolov12/.roadsight-commit \
     && pip install --no-cache-dir --no-deps -e /opt/yolov12
 
 # Copy the RoadSight inference API.

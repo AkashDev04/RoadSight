@@ -1,9 +1,11 @@
-﻿import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, Camera, CheckCircle2, CircleStop, LoaderCircle, Play, ShieldCheck, Video, VideoOff } from "lucide-react";
 import DetectionOverlay, { type OverlayDetection } from "./DetectionOverlay";
 import SightingCapturePanel from "./SightingCapturePanel";
+import { GPS_LABEL, useFreshGps } from "../lib/useFreshGps";
 
 type LiveImageResult = {
+  capture_location?: { status: "verified" | "unverified"; reason?: string };
   request_id: string;
   sighting_receipt?: string;
   status: string;
@@ -46,8 +48,10 @@ export default function LiveCameraPanel({ accessToken, confidence, onConfidenceC
   const [result, setResult] = useState<LiveImageResult | null>(null);
   const [lastInferenceMs, setLastInferenceMs] = useState<number | null>(null);
   const [showBoundingBoxes, setShowBoundingBoxes] = useState(true);
+  const gps = useFreshGps();
 
   const stopCamera = useCallback(() => {
+    gps.stop();
     runningRef.current = false;
     setAutoAnalysis(false);
     const current = streamRef.current;
@@ -60,6 +64,7 @@ export default function LiveCameraPanel({ accessToken, confidence, onConfidenceC
   }, []);
 
   const startCamera = useCallback(async () => {
+    gps.start();
     setError(""); setNotice(""); setResult(null); setLastFrameFile(null);
     if (!accessToken) { setError("Sign in before running live-camera detection."); return; }
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -120,7 +125,12 @@ export default function LiveCameraPanel({ accessToken, confidence, onConfidenceC
       form.append("file", frameFile, frameFile.name);
       const response = await fetch(`/api/v1/detections/camera-frame?confidence=${confidence.toFixed(2)}`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${accessToken}` },
+        headers: (() => {
+          const h: Record<string, string> = { Authorization: `Bearer ${accessToken}` };
+          const f = gps.getFreshFix();
+          if (f) Object.assign(h, { "X-Capture-Lat": String(f.latitude), "X-Capture-Lng": String(f.longitude), "X-Capture-Accuracy-M": String(f.accuracyM), "X-Capture-Gps-Ts": String(f.gpsTimestamp), "X-Capture-Ts": String(Date.now()) });
+          return h;
+        })(),
         body: form,
         cache: "no-store",
       });
@@ -185,9 +195,10 @@ export default function LiveCameraPanel({ accessToken, confidence, onConfidenceC
             {stream ? <video ref={videoRef} autoPlay muted playsInline aria-label="Live camera preview" /> : <div className="live-camera-placeholder"><VideoOff size={28} /><strong>Camera is stopped</strong><span>Start the camera to preview the live scene.</span></div>}
             <canvas ref={canvasRef} className="live-camera-canvas" aria-hidden="true" />
           </div>
+          {stream && <div role="status" className={`live-gps-badge live-gps-${gps.status}`}>{GPS_LABEL[gps.status]}{gps.fix ? ` · ±${Math.round(gps.fix.accuracyM)} m` : ""}{gps.status !== "ok" && " — detections will be marked location-unverified"}</div>}
           <div className="live-camera-actions">
             {!stream
-              ? <button type="button" className="live-camera-primary" onClick={() => void startCamera()} disabled={!accessToken || mode === "starting"}>{mode === "starting" ? <LoaderCircle size={16} className="spin" /> : <Video size={16} />} {mode === "starting" ? "Opening cameraâ€¦" : "Start camera"}</button>
+              ? <button type="button" className="live-camera-primary" onClick={() => void startCamera()} disabled={!accessToken || mode === "starting"}>{mode === "starting" ? <LoaderCircle size={16} className="spin" /> : <Video size={16} />} {mode === "starting" ? "Opening camera…" : "Start camera"}</button>
               : <>
                 <button type="button" className="live-camera-primary" onClick={() => setAutoAnalysis((value) => !value)} disabled={busy}>{autoAnalysis ? <CircleStop size={16} /> : <Play size={16} />} {autoAnalysis ? "Pause live analysis" : "Start live analysis"}</button>
                 <button type="button" className="live-camera-secondary" onClick={() => void analyzeFrame()} disabled={busy}>{busy ? <LoaderCircle size={16} className="spin" /> : <Camera size={16} />} Analyze one frame</button>
@@ -198,14 +209,14 @@ export default function LiveCameraPanel({ accessToken, confidence, onConfidenceC
         </div>
         <div className="live-camera-result" aria-live="polite">
           {!result || !lastFrameUrl ? <div className="live-camera-empty"><Camera size={24} /><strong>Analyzed frame appears here</strong><span>Bounding boxes are drawn over the exact reduced frame sent for inference, not over a later moving camera frame.</span></div> : <>
-            <div className="live-camera-result-head"><div><span className="live-camera-kicker">LAST ANALYZED FRAME</span><strong>{result.detection_count} detection(s)</strong></div><span>{lastInferenceMs === null ? "â€”" : `${(lastInferenceMs / 1000).toFixed(2)} s`}</span></div>
+            <div className="live-camera-result-head"><div><span className="live-camera-kicker">LAST ANALYZED FRAME</span><strong>{result.detection_count} detection(s)</strong></div><span>{lastInferenceMs === null ? "—" : `${(lastInferenceMs / 1000).toFixed(2)} s`}</span></div>
             <div className="detection-preview-toolbar"><span>Exact analyzed snapshot</span><button type="button" aria-pressed={showBoundingBoxes} onClick={() => setShowBoundingBoxes((value) => !value)}>{showBoundingBoxes ? "View original only" : "Show detection boxes"}</button></div>
             <div className="live-camera-frame">
               <img src={lastFrameUrl} alt="Last camera frame analyzed by RoadSight" />
               {showBoundingBoxes && <DetectionOverlay width={result.input.width} height={result.input.height} detections={result.detections} />}
             </div>
             {!result.detection_count && <div className="live-camera-no-detections"><CheckCircle2 size={15} /> No target detected above this confidence threshold. This does not prove the road is safe.</div>}
-            {lastFrameFile && !autoAnalysis && !busy && <SightingCapturePanel accessToken={accessToken} file={lastFrameFile} result={{ request_id: result.request_id, media_type: "image", sighting_receipt: result.sighting_receipt }} />}
+            {lastFrameFile && !autoAnalysis && !busy && <SightingCapturePanel accessToken={accessToken} liveCapture={{ locationVerified: result.capture_location?.status === "verified" }} file={lastFrameFile} result={{ request_id: result.request_id, media_type: "image", sighting_receipt: result.sighting_receipt }} />}
           </>}
         </div>
       </div>

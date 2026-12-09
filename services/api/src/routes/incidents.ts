@@ -2,6 +2,8 @@ import type { Express, Request, RequestHandler, Response } from "express";
 import type { Pool } from "pg";
 import { authenticate, allowRoles } from "../auth/middleware.js";
 import { matchPersistedSighting } from "../domain/match-persisted-sighting.js";
+import { registerIncidentEvidenceRoutes } from "./incident-evidence.js";
+import { registerAdminOpsRoutes } from "./admin-ops.js";
 
 const asyncRoute = (handler: (req: Request, res: Response) => Promise<unknown>): RequestHandler => (req, res, next) => {
   void Promise.resolve(handler(req, res)).catch(next);
@@ -32,6 +34,8 @@ function validateCoordinates(latitude: number | null, longitude: number | null):
 
 export function registerIncidentRoutes(app: Express, pool: Pool, jwtSecret: string): void {
   const requireSession = authenticate(pool, jwtSecret);
+  registerIncidentEvidenceRoutes(app, pool, jwtSecret);
+  registerAdminOpsRoutes(app, pool, jwtSecret);
 
   /** Authority/admin review catalogue. Driver-safe public reads use the separate /driver endpoints. */
   app.get("/api/v1/incidents", requireSession, asyncRoute(async (req, res) => {

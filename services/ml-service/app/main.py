@@ -14,7 +14,7 @@ from typing import Any
 
 import cv2
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 from .inference import Detector, summarise_detections
 
@@ -94,7 +94,9 @@ def _open_image(data: bytes, filename: str) -> Image.Image:
             if width < 1 or height < 1 or width > 8192 or height > 8192 or width * height > detector.max_image_pixels:
                 raise HTTPException(status_code=413, detail={"error": "image_dimensions_exceeded", "message": f"Image must be at most 8192 pixels per side and {detector.max_image_pixels:,} total pixels."})
             opened.load()
-            return opened.convert("RGB")
+            # Phone/camera JPEGs may store rotation in EXIF. Browsers apply it when
+            # displaying; apply it here so boxes and model input match what users see.
+            return ImageOps.exif_transpose(opened).convert("RGB")
     except HTTPException:
         raise
     except Image.DecompressionBombError as exc:

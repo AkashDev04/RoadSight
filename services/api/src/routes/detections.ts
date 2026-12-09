@@ -6,6 +6,8 @@ import { rateLimit } from "express-rate-limit";
 import multer from "multer";
 import type { Pool } from "pg";
 import { authenticate } from "../auth/middleware.js";
+import { parseCaptureLocation, type CaptureLocation } from "../domain/capture-location.js";
+import { sanitizeBoxes } from "../domain/evidence-review.js";
 
 type DetectionRouteConfig = { jwtSecret: string; mlServiceUrl: string };
 type AsyncRoute = (req: Request, res: Response) => Promise<unknown>;
@@ -48,7 +50,7 @@ function singleFileRequired(req: Request, res: Response): boolean {
   return false;
 }
 
-async function forwardToMl(req: Request, res: Response, config: DetectionRouteConfig, kind: "image" | "video") {
+async function forwardToMl(req: Request, res: Response, config: DetectionRouteConfig, kind: "image" | "video", withLocation = false) {
   if (!singleFileRequired(req, res)) return;
   const file = req.file!;
   const url = new URL(`/predict/${kind}`, config.mlServiceUrl);
@@ -131,6 +133,7 @@ async function forwardToMl(req: Request, res: Response, config: DetectionRouteCo
     detectionCount,
     maxConfidence,
     byClass,
+    ...(kind === "image" ? { boxes: sanitizeBoxes(result.detections) } : {}),
     confidenceThreshold: typeof result.confidence_threshold === "number" && Number.isFinite(result.confidence_threshold)
       ? Math.max(0.05, Math.min(0.95, result.confidence_threshold)) : null,
     model: {
@@ -143,11 +146,13 @@ async function forwardToMl(req: Request, res: Response, config: DetectionRouteCo
     // Full boxes and per-frame payloads remain in the immediate UI response; the
     // persisted record keeps an intentionally compact, review-friendly summary.
   };
+  const captureLocation: CaptureLocation | null = withLocation ? parseCaptureLocation(req.headers) : null;
   const receipt = jwt.sign({
     purpose: "roadsight_sighting_receipt",
     sha256: createHash("sha256").update(file.buffer).digest("hex"),
     mediaType: kind,
     detectionSummary,
+    ...(captureLocation ? { captureLocation } : {}),
   }, config.jwtSecret, {
     algorithm: "HS256",
     issuer: "roadsight-api",
@@ -155,7 +160,7 @@ async function forwardToMl(req: Request, res: Response, config: DetectionRouteCo
     subject: authenticatedUserId,
     expiresIn: "30m",
   });
-  res.status(mlResponse.status).json({ ...result, sighting_receipt: receipt });
+  res.status(mlResponse.status).json({ ...result, sighting_receipt: receipt, ...(captureLocation ? { capture_location: captureLocation } : {}) });
 }
 
 export function registerDetectionRoutes(app: Express, pool: Pool, config: DetectionRouteConfig): void {
@@ -163,5 +168,5 @@ export function registerDetectionRoutes(app: Express, pool: Pool, config: Detect
   app.post("/api/v1/detections/image", detectionLimiter, requireSession, imageUpload, asyncRoute((req, res) => forwardToMl(req, res, config, "image")));
   app.post("/api/v1/detections/video", detectionLimiter, requireSession, videoUpload, asyncRoute((req, res) => forwardToMl(req, res, config, "video")));
   app.post("/api/v1/detections/camera-frame", requireSession, cameraFrameLimiter, imageUpload,
-    asyncRoute((req, res) => forwardToMl(req, res, config, "image")));
+    asyncRoute((req, res) => forwardToMl(req, res, config, "image", true)));
 }

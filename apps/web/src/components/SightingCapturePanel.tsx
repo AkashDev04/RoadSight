@@ -27,10 +27,13 @@ export default function SightingCapturePanel({
   accessToken,
   file,
   result,
+  liveCapture,
 }: {
   accessToken: string | null;
   file: File | null;
   result: DetectionReceiptResult;
+  /** Live-camera frame: location comes from the signed receipt, not from this form. */
+  liveCapture?: { locationVerified: boolean };
 }) {
   const [mode, setMode] = useState<LocationMode>(result.media_type === "image" ? "exif" : "manual_pin");
   const [latitude, setLatitude] = useState("");
@@ -79,7 +82,7 @@ export default function SightingCapturePanel({
     const receipt = result.sighting_receipt;
     if (!receipt) { setError("The API did not return a signed detection receipt. Rebuild/restart the Module 04 API, then run detection again."); return; }
     if (!consent) { setError("Confirm that you agree to store this media as evidence for the sighting."); return; }
-    if ((mode === "device_gps" || mode === "manual_pin") && (!latitude.trim() || !longitude.trim())) {
+    if (!liveCapture && (mode === "device_gps" || mode === "manual_pin") && (!latitude.trim() || !longitude.trim())) {
       setError("Provide both latitude and longitude, or choose another location mode."); return;
     }
     setBusy(true);
@@ -87,13 +90,13 @@ export default function SightingCapturePanel({
       const body = new FormData();
       body.append("file", file, file.name);
       body.append("receipt", receipt);
-      body.append("locationMode", mode);
+      body.append("locationMode", liveCapture ? "live_camera" : mode);
       body.append("consentToStoreMedia", "true");
-      if (mode === "device_gps" || mode === "manual_pin") {
+      if (!liveCapture && (mode === "device_gps" || mode === "manual_pin")) {
         body.append("latitude", latitude);
         body.append("longitude", longitude);
       }
-      if (mode === "device_gps") {
+      if (!liveCapture && mode === "device_gps") {
         body.append("accuracyM", accuracyM);
         body.append("locationObservedAt", locationObservedAt);
       }
@@ -122,7 +125,11 @@ export default function SightingCapturePanel({
     </div>
 
     <form onSubmit={saveSighting} className="sighting-form">
-      <fieldset className="sighting-location-modes">
+      {liveCapture && <p role="status" className={`live-gps-badge ${liveCapture.locationVerified ? "live-gps-ok" : "live-gps-weak"}`}>
+        {liveCapture.locationVerified
+          ? "Location: device GPS recorded with this frame (validated by the server)."
+          : "Location unverified: no fresh, accurate GPS fix at capture. This sighting will be saved without coordinates."}</p>}
+      <fieldset className="sighting-location-modes" hidden={!!liveCapture}>
         <legend>Where was this media captured?</legend>
         <label className={`sighting-mode-option ${mode === "exif" ? "selected" : ""}`}>
           <input type="radio" name={`location-mode-${result.request_id}`} value="exif" checked={mode === "exif"} onChange={() => { setMode("exif"); setError(""); }} disabled={result.media_type !== "image"} />

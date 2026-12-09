@@ -1,4 +1,4 @@
-export type LocationMode = "exif" | "device_gps" | "manual_pin" | "unknown";
+export type LocationMode = "exif" | "device_gps" | "manual_pin" | "unknown" | "live_camera";
 export type LocationSource = "exif_gps" | "device_gps" | "manual_pin" | "unknown";
 
 export type ExifGps = {
@@ -171,4 +171,34 @@ export function selectSightingLocation(input: LocationSelectionInput, exifGps: E
 export function isValidCoordinatePair(latitude: unknown, longitude: unknown): boolean {
   return typeof latitude === "number" && Number.isFinite(latitude) && latitude >= -90 && latitude <= 90
     && typeof longitude === "number" && Number.isFinite(longitude) && longitude >= -180 && longitude <= 180;
+}
+
+
+/**
+ * Location for a live-camera frame, taken ONLY from the server-signed receipt
+ * (see capture-location.ts). Client-sent coordinates are ignored in this mode.
+ * An unverified capture is stored honestly as unknown - never as a guess.
+ */
+export function selectLiveCameraLocation(capture: unknown): SelectedLocation {
+  const c = typeof capture === "object" && capture !== null ? capture as Record<string, unknown> : null;
+  if (c && c.status === "verified" && typeof c.latitude === "number" && typeof c.longitude === "number"
+    && typeof c.accuracyM === "number" && typeof c.gpsTimestamp === "string") {
+    return {
+      latitude: c.latitude, longitude: c.longitude, accuracyM: c.accuracyM, source: "device_gps",
+      locationObservedAt: c.gpsTimestamp,
+      provenance: {
+        selectedMode: "live_camera", coordinateOrigin: "browser_geolocation_at_capture",
+        captureWorkflow: "live_camera", gpsAgeAtCaptureMs: c.gpsAgeMs ?? null, frameCapturedAt: c.capturedAt ?? null,
+        browserReportedAccuracyM: c.accuracyM, serverValidated: true,
+        verification: "server_validated_freshness_not_hardware_attested",
+      },
+    };
+  }
+  return {
+    latitude: null, longitude: null, accuracyM: null, source: "unknown", locationObservedAt: null,
+    provenance: {
+      selectedMode: "live_camera", captureWorkflow: "live_camera", locationVerified: false,
+      unverifiedReason: c && typeof c.reason === "string" ? c.reason : "no_location",
+    },
+  };
 }
