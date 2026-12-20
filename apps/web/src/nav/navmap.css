@@ -1,3 +1,0 @@
-/* The map fills its positioned parent. Imported by NavMap itself so every screen that embeds it is sized correctly. */
-.nv-map{position:absolute;inset:0}
-.maplibregl-ctrl-attrib{font-family:var(--rs-font)}
