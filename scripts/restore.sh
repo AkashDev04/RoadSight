@@ -8,8 +8,8 @@ DB="$1"; EV="$2"; [ -s "$DB" ] && [ -s "$EV" ] || { echo "Backup files missing o
 SUM="$(dirname "$DB")/$(basename "$DB" | sed -E 's/roadsight-db-(.*)\.dump/roadsight-\1.sha256/')"
 if [ -f "$SUM" ]; then ( cd "$(dirname "$DB")" && sha256sum -c "$(basename "$SUM")" ) ; else echo "Warning: no checksum file found; skipping verification."; fi
 COMPOSE=(docker compose -f docker-compose.prod.yml --env-file .env.production)
-"${COMPOSE[@]}" stop api proxy
+"${COMPOSE[@]}" stop backend proxy
 "${COMPOSE[@]}" exec -T database sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner' < "$DB"
-"${COMPOSE[@]}" run --rm --no-deps -T --entrypoint sh api -c 'rm -rf /app/data/evidence/* && tar xzf - -C /app/data/evidence' < "$EV"
-"${COMPOSE[@]}" up -d api proxy
+"${COMPOSE[@]}" run --rm --no-deps -T --entrypoint sh backend -c 'rm -rf /app/data/evidence/* && tar xzf - -C /app/data/evidence' < "$EV"
+"${COMPOSE[@]}" up -d backend proxy
 echo "Restore complete. Check /api/v1/health/ready and sign in."

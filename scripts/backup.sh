@@ -12,7 +12,7 @@ echo "Dumping database..."
 [ -s "$DB_FILE" ] || { echo "Database dump is empty; aborting." >&2; rm -f "$DB_FILE"; exit 1; }
 
 echo "Archiving evidence..."
-"${COMPOSE[@]}" exec -T api sh -c 'tar czf - -C /app/data/evidence .' > "$EV_FILE"
+"${COMPOSE[@]}" exec -T backend sh -c 'tar czf - -C /app/data/evidence .' > "$EV_FILE"
 [ -s "$EV_FILE" ] || { echo "Evidence archive is empty; aborting." >&2; rm -f "$EV_FILE"; exit 1; }
 
 ( cd "$DIR" && sha256sum "$(basename "$DB_FILE")" "$(basename "$EV_FILE")" > "roadsight-$STAMP.sha256" )
