@@ -16,7 +16,7 @@
 		request_body {
 			max_size 120MB
 		}
-		reverse_proxy api:4000 {
+		reverse_proxy backend:4000 {
 			transport http {
 				response_header_timeout 200s
 			}
@@ -25,6 +25,8 @@
 
 	handle {
 		root * /srv
+		@sw path /sw.js /manifest.webmanifest /offline.html
+		header @sw Cache-Control "no-cache"
 		@assets path /assets/*
 		header @assets Cache-Control "public, max-age=31536000, immutable"
 		try_files {path} /index.html

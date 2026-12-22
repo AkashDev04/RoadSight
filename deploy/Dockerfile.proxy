@@ -2,9 +2,9 @@
 # Build context: repository root.
 FROM node:20-alpine AS web
 WORKDIR /web
-COPY apps/web/package.json apps/web/package-lock.json ./
+COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
-COPY apps/web/ ./
+COPY frontend/ ./
 ARG VITE_TILE_URL
 ARG VITE_TILE_ATTRIBUTION
 ENV VITE_TILE_URL=$VITE_TILE_URL VITE_TILE_ATTRIBUTION=$VITE_TILE_ATTRIBUTION
