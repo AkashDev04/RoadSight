@@ -1,5 +1,12 @@
+"""RoadSight UI harness: runs the real app in headless Chromium with a MOCKED API and saves screenshots.
+Usage: start `npm run dev` in frontend/ (port 5173), then
+  pip install playwright pillow && playwright install chromium
+  python tools/ui-harness/shots.py authority home,queue d      # d = desktop, m = phone
+  SCHEME=dark python tools/ui-harness/shots.py citizen home d
+Roles: citizen, authority, contractor, platform_admin, none (signed-out). Mock data lives in this file.
+"""
 """RoadSight UI harness: runs the real web app in headless Chromium with a MOCKED API and saves screenshots.
-Usage: start `npm run dev` in apps/web (port 5173), then
+Usage: start `npm run dev` in frontend (port 5173), then
   pip install playwright pillow && playwright install chromium
   python tools/ui-harness/shots.py authority home,queue d      # d = desktop, m = phone
   SCHEME=dark python tools/ui-harness/shots.py citizen home d
@@ -50,7 +57,14 @@ ORGS = [dict(id="o1",name="Kolhapur Municipal Corporation",organization_type="mu
 AUDIT = [dict(id=str(100-k),entity_type=t,action=a,details=dict(note="example"),occurred_at="2026-10-14T0%d:00:00Z"%(8-k),actor_display_name="Ravi Kulkarni",actor_role="authority") for k,(t,a) in enumerate([("incident","incident.verified"),("work_order","work_order.assigned"),("user","user.updated")])]
 
 POSTED=[]
-MY_ITEMS=[dict(id="m1",created_at="2026-10-14T06:12:00Z",media_kind="image",media_original_filename="roadsight-2026-10-14T06-11-58.jpg",latitude=16.7051,longitude=74.2432,location_accuracy_m=9,location_source="device_gps",detector_confidence=0.81,detection_summary=dict(detectionCount=2),review_status="pending",incident_id="i1",match_status="matched_existing"),dict(id="m2",created_at="2026-10-12T09:40:00Z",media_kind="image",media_original_filename="IMG_4471.jpg",latitude=16.6987,longitude=74.2209,location_accuracy_m=None,location_source="exif",detector_confidence=0.66,detection_summary=dict(detectionCount=1),review_status="verified",incident_id="i5",match_status="created_candidate"),dict(id="m3",created_at="2026-10-10T17:05:00Z",media_kind="video",media_original_filename="dashcam.mp4",latitude=None,longitude=None,location_accuracy_m=None,location_source="unknown",detector_confidence=0.52,detection_summary=dict(detectionCount=3),review_status="pending",incident_id=None,match_status="location_required")]
+MY_ITEMS=[
+ dict(id="m1",created_at="2026-10-14T06:12:00Z",media_kind="image",media_original_filename="f1.jpg",latitude=16.7051,longitude=74.2432,location_accuracy_m=9,location_source="device_gps",detector_confidence=0.81,detection_summary=dict(detectionCount=2),review_status="pending",incident_id="i1",incident_status="candidate",incident_code="RS-0142",incident_severity="unassessed",incident_latitude=16.7050,incident_longitude=74.2433,incident_updated_at="2026-10-14T06:12:00Z",authority_name="Kolhapur Municipal Corporation",work_order_status=None),
+ dict(id="m2",created_at="2026-10-12T09:40:00Z",media_kind="image",media_original_filename="IMG_4471.jpg",latitude=16.6987,longitude=74.2209,location_accuracy_m=None,location_source="exif",detector_confidence=0.66,detection_summary=dict(detectionCount=1),review_status="verified",incident_id="i5",incident_status="in_progress",incident_code="RS-0129",incident_severity="moderate",incident_latitude=16.6987,incident_longitude=74.2209,incident_updated_at="2026-10-14T08:00:00Z",authority_name="Kolhapur Municipal Corporation",work_order_status="in_progress"),
+ dict(id="m3",created_at="2026-10-02T17:05:00Z",media_kind="image",media_original_filename="old.jpg",latitude=16.7254,longitude=74.2531,location_accuracy_m=7,location_source="device_gps",detector_confidence=0.72,detection_summary=dict(detectionCount=1),review_status="verified",incident_id="i6",incident_status="resolved",incident_code="RS-0098",incident_severity="minor",incident_latitude=16.7254,incident_longitude=74.2531,incident_updated_at="2026-10-09T12:00:00Z",authority_name="Kolhapur Municipal Corporation",work_order_status="verified"),
+ dict(id="m4",created_at="2026-10-13T10:00:00Z",media_kind="image",media_original_filename="v.jpg",latitude=16.7102,longitude=74.2381,location_accuracy_m=9,location_source="device_gps",detector_confidence=0.7,detection_summary=dict(detectionCount=1),review_status="verified",incident_id="i3",incident_status="assigned",incident_code="RS-0138",incident_severity="severe",incident_latitude=16.7102,incident_longitude=74.2381,incident_updated_at="2026-10-14T09:00:00Z",authority_name="Kolhapur Municipal Corporation",work_order_status="assigned")]
+import math
+def _circle(lat,lng,r): return [[lng+(r/(111.32*math.cos(lat*math.pi/180)))*math.cos(i*math.pi/36), lat+(r/110.57)*math.sin(i*math.pi/36)] for i in range(73)]
+KOL=dict(type="Polygon",coordinates=[_circle(16.705,74.2433,8)]); SAN=dict(type="Polygon",coordinates=[_circle(16.85,74.56,8)])
 def handler(role):
     def h(route):
         req = route.request; u = req.url; path = re.sub(r"^https?://[^/]+","",u).split("?")[0]
@@ -67,6 +81,10 @@ def handler(role):
         if re.match(r"/api/v1/incidents/[^/]+/audit$",path): return j(dict(items=[]))
         if path=="/api/v1/notifications": return j(dict(items=NOTIFS,unreadCount=1))
         if path=="/api/v1/driver/nearby": return j(dict(hazards=HAZ))
+        if path=="/api/v1/jurisdictions/mine": return j(dict(jurisdiction=dict(id="o1",name="Kolhapur Municipal Corporation",label="Kolhapur",source="osm_boundary",area_km2=201.0,geometry=KOL)))
+        if path=="/api/v1/jurisdiction/lookup": return j(dict(organization=dict(id="o1",name="Kolhapur Municipal Corporation")))
+        if path=="/api/v1/admin/jurisdictions": return j(dict(jurisdictions=[dict(id="o1",name="Kolhapur Municipal Corporation",is_active=True,label="Kolhapur, Maharashtra",source="osm_boundary",has_boundary=True,area_km2=201.0,geometry=KOL,incident_count=8,updated_at=None),dict(id="o3",name="Sangli Municipal Corporation",is_active=True,label=None,source=None,has_boundary=False,area_km2=None,geometry=None,incident_count=0,updated_at=None)],unassignedIncidents=2))
+        if path=="/api/v1/admin/unassigned-incidents": return j(dict(incidents=[dict(id="u1",incident_code="RS-0150",title="Pothole near Sangli bypass",status="candidate",latitude=16.86,longitude=74.57,created_at="2026-10-14T00:00:00Z"),dict(id="u2",incident_code="RS-0151",title="Road damage, highway km 14",status="candidate",latitude=17.2,longitude=74.9,created_at="2026-10-14T00:00:00Z")]))
         if path=="/api/v1/admin/system": return j(SYS)
         if path=="/api/v1/admin/people": return j(dict(users=PEOPLE,page=1,limit=20,total=4))
         if path=="/api/v1/admin/organizations": return j(dict(organizations=ORGS))
@@ -89,7 +107,7 @@ def run(role, views, tag, size, mobile=False, extra=None):
         pg.route("**/*", lambda r: handler(role)(r) if ("/api/v1/" in r.request.url or "tile.openstreetmap" in r.request.url) else r.continue_())
         pg.goto("http://localhost:5173/"); pg.wait_for_timeout(1800)
         for v in views:
-            pg.evaluate(f"location.hash='/{v}'"); pg.wait_for_timeout(3200 if v in("drive","report","queue","home") else 1300)
+            pg.evaluate(f"location.hash='/{v}'"); pg.wait_for_timeout(3200 if v in("drive","report","queue","home","mine","ops","orders","jobs") else 1300)
             if extra and v in extra: extra[v](pg)
             pg.screenshot(path=f"{OUT}/{role}-{v}-{tag}.png")
         if errs: print(role, "console errors:", list(dict.fromkeys(errs))[:5])
