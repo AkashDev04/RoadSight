@@ -11,7 +11,7 @@ services:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+      - ./db/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 5s
@@ -30,7 +30,7 @@ services:
       retries: 15
 
   ml-service:
-    build: ./services/ml-service
+    build: ./ml-service
     restart: unless-stopped
     environment:
       SERVICE_NAME: roadsight-ml-service
@@ -47,9 +47,9 @@ services:
       MAX_VIDEO_FRAMES: ${MAX_VIDEO_FRAMES:-120}
       MAX_IMAGE_PIXELS: ${MAX_IMAGE_PIXELS:-20000000}
     volumes:
-      - ./services/ml-service/models:/app/models:ro
-      - ./services/ml-service/datasets:/app/datasets:ro
-      - ./services/ml-service/evaluation:/app/evaluation
+      - ./ml-service/models:/app/models:ro
+      - ./ml-service/datasets:/app/datasets:ro
+      - ./ml-service/evaluation:/app/evaluation
     ports:
       - "127.0.0.1:${ML_PORT:-8000}:8000"
     healthcheck:
@@ -58,8 +58,8 @@ services:
       timeout: 3s
       retries: 10
 
-  api:
-    build: ./services/api
+  backend:
+    build: ./backend
     restart: unless-stopped
     environment:
       NODE_ENV: development
@@ -92,18 +92,18 @@ services:
       timeout: 4s
       retries: 10
 
-  web:
-    build: ./apps/web
+  frontend:
+    build: ./frontend
     restart: unless-stopped
     environment:
-      VITE_API_PROXY_TARGET: http://api:4000
+      VITE_API_PROXY_TARGET: http://backend:4000
       VITE_MAP_TILE_BASE_URL: ${VITE_MAP_TILE_BASE_URL:-https://tile.openstreetmap.org}
-      VITE_MAP_TILE_ATTRIBUTION: ${VITE_MAP_TILE_ATTRIBUTION:-Â© OpenStreetMap contributors}
+      VITE_MAP_TILE_ATTRIBUTION: ${VITE_MAP_TILE_ATTRIBUTION:-© OpenStreetMap contributors}
       VITE_MAP_ATTRIBUTION_URL: ${VITE_MAP_ATTRIBUTION_URL:-https://www.openstreetmap.org/copyright}
     ports:
       - "${WEB_PORT:-5173}:5173"
     depends_on:
-      api:
+      backend:
         condition: service_healthy
 
 volumes:

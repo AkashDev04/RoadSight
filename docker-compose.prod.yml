@@ -12,7 +12,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+      - ./db/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 10s
@@ -34,7 +34,7 @@ services:
       retries: 10
 
   ml-service:
-    build: ./services/ml-service
+    build: ./ml-service
     restart: unless-stopped
     environment:
       SERVICE_NAME: roadsight-ml-service
@@ -46,16 +46,16 @@ services:
       MAX_IMAGE_MB: ${MAX_IMAGE_MB:-20}
       MAX_VIDEO_MB: ${MAX_VIDEO_MB:-100}
     volumes:
-      - ./services/ml-service/models:/app/models:ro
+      - ./ml-service/models:/app/models:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=2)"]
       interval: 15s
       timeout: 3s
       retries: 10
 
-  api:
+  backend:
     build:
-      context: ./services/api
+      context: ./backend
       dockerfile: Dockerfile.prod
     restart: unless-stopped
     environment:
@@ -99,7 +99,7 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
-      - api
+      - backend
 
 volumes:
   postgres_data:
