@@ -14,12 +14,15 @@ venv/
 *.log
 uploads/
 evidence/
-services/ml-service/models/*.pt
-services/ml-service/datasets/**
-!services/ml-service/datasets/README.md
-services/ml-service/evaluation/*
-!services/ml-service/evaluation/README.md
+ml-service/models/*.pt
+ml-service/datasets/**
+!ml-service/datasets/README.md
+ml-service/evaluation/*
+!ml-service/evaluation/README.md
 
 # Module 04: submitted road media is private evidence; do not commit it.
 /data/evidence/*
 !/data/evidence/README.md
+backups/
+!/data/evidence/.gitkeep
+.env.production
