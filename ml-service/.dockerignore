@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+.venv/
+.venv-gpu/
+models/*.pt
+datasets/*
+!datasets/README.md
+evaluation/*
+!evaluation/README.md
+tests/
