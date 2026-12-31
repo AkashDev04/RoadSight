@@ -28,7 +28,7 @@ Self-hosting OSRM (untested here; follow the OSRM backend docs): download a regi
 - Not yet verified on a real phone, on a moving vehicle, or against a live PostGIS database in this environment.
 
 ## Tests
-`services/api`: `npm test` (route/geometry/geocode parsing). `apps/web`: `npm test` (projection, guidance, off-route, alert dedupe).
+`backend`: `npm test` (route/geometry/geocode parsing). `frontend`: `npm test` (projection, guidance, off-route, alert dedupe).
 
 ## Update: map fix, recording while driving, unreviewed detections
 **Root cause of "route not highlighted / potholes not on the map":** MapLibre 6 could not load its web worker through the bundler (`Worker failed to load`). Route and hazard layers are GeoJSON and need that worker, so the basemap showed but the route and markers never drew. Fixed by bundling the worker explicitly in `NavMap.tsx`. Verified by rendering the real map component in headless Chromium: in the dev server and in the production build, and under the production Content-Security-Policy, the route, severity markers and destination pin render. (Tiles were stubbed in that test; the screenshot check covers route/marker drawing, not tile imagery.) The map now also zooms to the route when it is calculated and centres on your first GPS fix.
@@ -42,3 +42,7 @@ Self-hosting OSRM (untested here; follow the OSRM backend docs): download a regi
 **Saved immediately, not "after the route":** the signed receipt that authorises a save expires after 30 minutes and the GPS proof is only valid for seconds, so deferring saves to the end of a long route would lose them. Saving happens as detections occur.
 
 **Not verified:** a real phone in a moving vehicle, the full camera, save and map loop against a live API and database, battery and heat when running camera, GPS and map together. Keep the phone mounted and charging; do not interact while driving.
+
+
+## Hazard alerts (v2)
+Severe, authority-assessed potholes escalate at 500, 200, 100 and 50 m, then a **critical full-screen alarm at 20 m** with an alarm sound and a long vibration pattern. Moderate: 250 m, 100 m, 20 m. Minor and unreviewed AI detections are visual-only unless enabled. Each step fires once per hazard (GPS jitter cannot repeat it), and a step is still fired if fast GPS samples skip past the last 20 m. Sound is synthesised in the browser (no audio files). Settings (voice, sound, vibration, volume, which severities) are stored per device. iPhone browsers do not support vibration; audio needs the Start tap to unlock. Tested by simulating a drive past a severe and a moderate pothole.
