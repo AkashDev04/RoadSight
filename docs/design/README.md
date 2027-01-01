@@ -6,7 +6,7 @@
 3. **Honest states.** Loading, empty, error, offline, permission-denied and "unverified" states are designed, not afterthoughts.
 4. **One system.** Tokens, one button set, one card style, one badge style across all roles.
 
-## Foundations (`apps/web/src/styles/`)
+## Foundations (`frontend/src/styles/`)
 - `tokens.css`: colour, radius, spacing, shadow tokens. **Light and dark themes** (`data-theme`, OS preference, or Settings: rail footer / More sheet). Palette: asphalt neutrals, lane-marking amber brand, semantic severity colours.
 - Typography: **Inter Variable**, bundled and self-hosted (works under the strict CSP; no external font requests).
 - `shell.css`: rail, mobile top bar and tab bar with a **More** sheet, page chrome, dashboards, sign-in.
